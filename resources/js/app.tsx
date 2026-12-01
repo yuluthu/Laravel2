@@ -12,6 +12,12 @@ createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name === 'welcome':
+            case name === 'dashboard':
+            case name === 'clubs/index':
+            case name === 'tournaments/index':
+            case name === 'tournaments/show':
+            case name === 'clubs/teams':
+            case name === 'teams/index':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;
