@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
-import { useEffect, type CSSProperties, type PropsWithChildren } from 'react';
+import { useEffect   } from 'react';
+import type {CSSProperties, PropsWithChildren} from 'react';
 import { AppHeader } from '@/components/app-header';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { toUrl } from '@/lib/utils';

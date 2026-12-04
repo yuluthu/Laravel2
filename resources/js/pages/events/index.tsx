@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useState   } from 'react';
+import type {CSSProperties, FormEvent} from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -93,6 +94,7 @@ export default function EventsIndex() {
             body.append('event_type', add.data.event_type);
             body.append('date_start', add.data.date_start);
             body.append('date_end', add.data.date_end);
+
             if (logo) {
                 body.append('logo', logo);
             }

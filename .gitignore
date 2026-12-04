@@ -28,5 +28,3 @@ yarn-error.log
 /.vscode
 /.zed
 
-*storybook.log
-storybook-static

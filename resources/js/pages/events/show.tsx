@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useState   } from 'react';
+import type {CSSProperties, FormEvent} from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import {
@@ -366,6 +367,7 @@ export default function EventShow({
             body.append('event_type', details.data.event_type);
             body.append('date_start', details.data.date_start);
             body.append('date_end', details.data.date_end);
+
             if (logo) {
                 body.append('logo', logo);
             }
@@ -661,7 +663,7 @@ export default function EventShow({
                                     )}
                                 </div>
                             )}
-                            <div className="mt-8 px-6 mb-6">
+                            <div className="mt-8 px-6">
                                 <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
                                     <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                         Games
@@ -781,6 +783,104 @@ export default function EventShow({
                                                         )
                                                     }
                                                 />
+                                            ))}
+                                        </ul>
+                                    )}
+                                </section>
+                            </div>
+                            <div className="mt-4 px-6 pb-6">
+                                <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
+                                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                                        Signed up teams
+                                    </h2>
+                                    {editing && canAddTeams && (
+                                        <form
+                                            onSubmit={addTeam}
+                                            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <select
+                                                    value={add.data.team_id}
+                                                    onChange={(e) =>
+                                                        add.setData(
+                                                            'team_id',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    aria-label="Team"
+                                                    className={`${selectClass} w-full`}
+                                                    disabled={
+                                                        availableTeams.length === 0
+                                                    }
+                                                    required
+                                                >
+                                                    <option value="">
+                                                        {availableTeams.length === 0
+                                                            ? 'No teams left to add'
+                                                            : 'Please select'}
+                                                    </option>
+                                                    {availableTeams.map((team) => (
+                                                        <option
+                                                            key={team.id}
+                                                            value={team.id}
+                                                        >
+                                                            {team.name}
+                                                            {team.club_name
+                                                                ? ` (${team.club_name})`
+                                                                : ''}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <InputError
+                                                    message={add.errors.team_id}
+                                                    className="mt-2"
+                                                />
+                                            </div>
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    saving ||
+                                                    add.data.team_id === '' ||
+                                                    availableTeams.length === 0
+                                                }
+                                                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                            >
+                                                {saving && <Spinner />}
+                                                Add team
+                                            </button>
+                                        </form>
+                                    )}
+                                    {teams.length === 0 ? (
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            No teams have signed up yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="mt-4 divide-y divide-white/10">
+                                            {teams.map((team) => (
+                                                <li
+                                                    key={team.id}
+                                                    className="flex items-center justify-between gap-3 py-3"
+                                                >
+                                                    <span>
+                                                        {team.name}
+                                                        {team.club_name && (
+                                                            <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                                                {team.club_name}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    <span
+                                                        className={
+                                                            team.active
+                                                                ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
+                                                                : 'rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
+                                                        }
+                                                    >
+                                                        {team.active
+                                                            ? 'Active'
+                                                            : 'Inactive'}
+                                                    </span>
+                                                </li>
                                             ))}
                                         </ul>
                                     )}

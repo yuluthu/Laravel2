@@ -20,7 +20,6 @@ export async function api<T>(
     url: string,
     options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
-    const isForm = options.body instanceof FormData;
     let method = options.method ?? 'GET';
     let body: BodyInit | undefined;
 
@@ -31,17 +30,15 @@ export async function api<T>(
 
     if (options.body === undefined) {
         body = undefined;
-    } else if (isForm) {
+    } else if (options.body instanceof FormData) {
         body = options.body;
+
         if (method !== 'GET' && method !== 'POST') {
             headers['X-HTTP-METHOD-OVERRIDE'] = method;
             method = 'POST';
         }
     } else {
         body = JSON.stringify(options.body);
-    }
-
-    if (!isForm) {
         headers['Content-Type'] = 'application/json';
     }
 

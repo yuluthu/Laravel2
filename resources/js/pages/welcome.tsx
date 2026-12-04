@@ -1,16 +1,9 @@
 import { Head, Link } from '@inertiajs/react';
-import {
-    CalendarDays,
-    Flag,
-    Shield,
-    Trophy,
-    Users,
-} from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
-import Board, { type BoardData } from '@/components/board';
+import Board from '@/components/board';
+import type {BoardData} from '@/components/board';
 import { index as events } from '@/routes/events';
-import Dashboard from './dashboard';
 
 const theme = {
     colour_background: '120b12',
@@ -33,29 +26,6 @@ const themeStyle = {
     '--tl-faded': `#${theme.colour_text_faded}`,
     '--tl-highlight': `#${theme.colour_highlight}`,
 } as CSSProperties;
-
-const features = [
-    {
-        icon: Shield,
-        title: 'Clubs and squads',
-        copy: 'Keep every club, team, and contact in one roster instead of a stack of spreadsheets.',
-    },
-    {
-        icon: Trophy,
-        title: 'Draws that stay fair',
-        copy: 'Set the format, dates, and groups, then publish a draw people can actually follow.',
-    },
-    {
-        icon: CalendarDays,
-        title: 'Fixtures with kickoff times',
-        copy: 'Pair teams, lock the schedule, and move a match without rewriting the whole weekend.',
-    },
-    {
-        icon: Flag,
-        title: 'Match events as they happen',
-        copy: 'Record goals, cards, and the final score so the table updates from the touchline.',
-    },
-];
 
 export default function Welcome({
     board,

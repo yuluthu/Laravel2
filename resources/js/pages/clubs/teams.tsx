@@ -1,6 +1,7 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useState   } from 'react';
+import type {CSSProperties, FormEvent} from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -65,7 +66,7 @@ export default function ClubTeams({ clubId }: { clubId: number }) {
     }
 
     useEffect(() => {
-        loadClub();
+        api<ClubPayload>(`/api/clubs/${clubId}`).then(setPayload);
     }, [clubId]);
 
     if (payload === null) {
@@ -191,9 +192,11 @@ function ClubTeamsEditor({
             body.append('club_type', details.data.club_type);
             body.append('location', details.data.location);
             body.append('active', details.data.active);
+
             if (logo) {
                 body.append('logo', logo);
             }
+
             if (canAssignAdmin) {
                 body.append('admin_id', details.data.admin_id);
             }

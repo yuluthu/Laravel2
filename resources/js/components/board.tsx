@@ -42,7 +42,6 @@ type BoardProps = {
     summary?: boolean;
     logos?: boolean;
     roster?: boolean;
-    heading?: 'event' | 'weekend';
     className?: string;
 };
 
@@ -51,7 +50,6 @@ export default function Board({
     summary = false,
     logos = false,
     roster = false,
-    heading = '',
     className = '',
 }: BoardProps) {
     const { board, loadedAt, failed } = useBoardState(initial, roster);

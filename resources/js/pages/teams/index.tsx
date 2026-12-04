@@ -1,5 +1,6 @@
 import { Head, useForm } from '@inertiajs/react';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useState   } from 'react';
+import type {CSSProperties, FormEvent} from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';

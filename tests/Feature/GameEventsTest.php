@@ -88,6 +88,7 @@ class GameEventsTest extends TestCase
 
     public function test_nudging_the_clock_leaves_run_time_alone(): void
     {
+        $this->freezeTime();
         $clock = "/api/events/{$this->event->id}/games/{$this->game->id}/clock";
         $this->actingAs($this->admin);
 

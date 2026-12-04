@@ -1,5 +1,6 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useState   } from 'react';
+import type {CSSProperties, FormEvent} from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -81,9 +82,11 @@ export default function ClubsIndex() {
             body.append('club_type', add.data.club_type);
             body.append('location', add.data.location);
             body.append('active', add.data.active);
+
             if (logo) {
                 body.append('logo', logo);
             }
+
             if (canAssignAdmin) {
                 body.append('admin_id', add.data.admin_id);
             }
