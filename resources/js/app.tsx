@@ -5,7 +5,7 @@ import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
-const appName = import.meta.env.VITE_APP_NAME || 'IWL Tech Task MS';
+const appName = import.meta.env.VITE_APP_NAME || '';
 
 createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
@@ -16,13 +16,15 @@ createInertiaApp({
             case name === 'clubs/index':
             case name === 'tournaments/index':
             case name === 'tournaments/show':
+            case name === 'tournaments/game':
             case name === 'clubs/teams':
             case name === 'teams/index':
+            case name === 'admin/index':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;
             case name.startsWith('settings/'):
-                return [AppLayout, SettingsLayout];
+                return SettingsLayout;
             default:
                 return AppLayout;
         }

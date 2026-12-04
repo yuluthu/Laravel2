@@ -17,7 +17,7 @@ class TeamsController extends Controller
 
         $clubIds = $user->is_admin
             ? null
-            : DB::table('club_user')->where('user_id', $user->id)->pluck('club_id');
+            : DB::table('clubs')->where('admin_id', $user->id)->pluck('id');
 
         $clubs = DB::table('clubs')->orderBy('name');
         $teams = DB::table('teams')->orderBy('name');
@@ -55,14 +55,18 @@ class TeamsController extends Controller
 
         abort_unless(ClubAccess::allows($request->user(), (int) $data['club_id']), 403);
 
-        DB::table('teams')->insert([
+        $id = DB::table('teams')->insertGetId([
             'name' => $data['name'],
             'club_id' => $data['club_id'],
             'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        return response()->noContent();
+        return response()->json([
+            'id' => $id,
+            'name' => $data['name'],
+            'club_id' => (int) $data['club_id'],
+        ], 201);
     }
 
     public function update(Request $request, int $team): JsonResponse
@@ -89,7 +93,7 @@ class TeamsController extends Controller
             'updated_at' => now(),
         ]);
 
-        return response()->noContent();
+        return response()->json(null, 204);
     }
 
     public function destroy(Request $request, int $team): JsonResponse
@@ -113,6 +117,6 @@ class TeamsController extends Controller
 
         DB::table('teams')->where('id', $team)->delete();
 
-        return response()->noContent();
+        return response()->json(null, 204);
     }
 }

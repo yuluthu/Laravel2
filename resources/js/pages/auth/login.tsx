@@ -116,6 +116,6 @@ export default function Login({
 }
 
 Login.layout = {
-    title: 'Log in to QuadTrack',
+    title: `Log in to ${import.meta.env.VITE_APP_NAME}`,
     description: 'Track Thy Quads.',
 };

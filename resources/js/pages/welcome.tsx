@@ -9,7 +9,7 @@ import {
 import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
 import Board, { type BoardData } from '@/components/board';
-import { login } from '@/routes';
+import { index as tournaments } from '@/routes/tournaments';
 import Dashboard from './dashboard';
 
 const theme = {
@@ -65,7 +65,7 @@ export default function Welcome({
 }) {
     return (
         <>
-            <Head title="QuadTrack" />
+            <Head title={import.meta.env.VITE_APP_NAME} />
             <div
                 className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
                 style={themeStyle}
@@ -79,35 +79,29 @@ export default function Welcome({
                                 For clubs, leagues, and one-off cups
                             </p>
                             <h1 className="max-w-xl text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
-                                QuadTrack
+                                {import.meta.env.VITE_APP_NAME}
                             </h1>
                             <p className={`mt-5 max-w-lg text-lg leading-relaxed text-[var(--tl-text)]`}>
-                                Bazinga
+                                Recreating quadball scheduler but making it mine.
                             </p>
                             <div className="mt-8 flex flex-wrap items-center gap-3">
                                 <Link
-                                    href={login()}
+                                    href={tournaments()}
                                     className={`rounded-full bg-[var(--tl-primary)] px-5 py-3 text-sm font-semibold text-[var(--tl-text)] hover:bg-[var(--tl-primary)]`}
                                 >
                                     View Tournaments
                                 </Link>
-                                <a
-                                    href="#draw"
-                                    className={`rounded-full border border-white/15 px-5 py-3 text-sm font-medium text-[var(--tl-text)] hover:border-white/40`}
-                                >
-                                    See a sample draw
-                                </a>
                             </div>
                         </div>
 
-                            <Board initial={board} />
+                            <Board initial={board} logos />
                     </section>
 
                 </main>
 
                 <footer className="border-t border-white/10">
                     <div className={`mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-sm text-[var(--tl-faded)] sm:flex-row sm:items-center sm:justify-between`}>
-                        <p>QuadTrack</p>
+                        <p>{import.meta.env.VITE_APP_NAME}</p>
                         <p>Clubs, teams, fixtures.</p>
                     </div>
                 </footer>

@@ -25,6 +25,7 @@ type Club = {
     club_type: number;
     location: string | null;
     active: boolean;
+    admin_id: number | null;
 };
 
 type Team = {
@@ -49,6 +50,8 @@ type ClubPayload = {
     club: Club;
     teams: Team[];
     canEdit: boolean;
+    canAssignAdmin: boolean;
+    adminChoices: Person[];
     members: Person[];
     users: Person[];
     locations: string[];
@@ -81,10 +84,12 @@ export default function ClubTeams({ clubId }: { clubId: number }) {
 
     return (
         <ClubTeamsEditor
-            key={`${payload.club.id}-${payload.club.name}-${payload.club.logo}-${payload.club.club_type}-${payload.club.location}-${payload.club.active}-${payload.teams.map((team) => team.id).join('.')}-${payload.members.map((member) => member.id).join('.')}`}
+            key={`${payload.club.id}-${payload.club.name}-${payload.club.logo}-${payload.club.club_type}-${payload.club.location}-${payload.club.active}-${payload.club.admin_id}-${payload.teams.map((team) => team.id).join('.')}`}
             club={payload.club}
             teams={payload.teams}
             canEdit={payload.canEdit}
+            canAssignAdmin={payload.canAssignAdmin}
+            adminChoices={payload.adminChoices}
             members={payload.members}
             users={payload.users}
             locations={payload.locations}
@@ -97,6 +102,8 @@ function ClubTeamsEditor({
     club,
     teams,
     canEdit,
+    canAssignAdmin,
+    adminChoices,
     members,
     users,
     locations,
@@ -105,23 +112,44 @@ function ClubTeamsEditor({
     club: Club;
     teams: Team[];
     canEdit: boolean;
+    canAssignAdmin: boolean;
+    adminChoices: Person[];
     members: Person[];
     users: Person[];
     locations: string[];
     onChanged: () => void;
 }) {
     const [deleteError, setDeleteError] = useState<string>();
+    const [teamList, setTeamList] = useState(teams);
+    const [teamErrors, setTeamErrors] = useState<Record<number, string>>({});
     const [draftOpen, setDraftOpen] = useState(false);
+    const [draftName, setDraftName] = useState('');
+    const [draftError, setDraftError] = useState<string>();
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
+    const [logoPreview, setLogoPreview] = useState<string | null>(null);
     const details = useForm({
         name: club.name,
         club_type: String(club.club_type),
         location: club.location ?? '',
         active: club.active ? '1' : '0',
         logo: '',
+        admin_id: club.admin_id ? String(club.admin_id) : '',
     });
+
+    useEffect(() => {
+        if (!logo) {
+            setLogoPreview(null);
+
+            return;
+        }
+
+        const preview = URL.createObjectURL(logo);
+        setLogoPreview(preview);
+
+        return () => URL.revokeObjectURL(preview);
+    }, [logo]);
 
     function startEdit() {
         details.setData({
@@ -130,16 +158,25 @@ function ClubTeamsEditor({
             location: club.location ?? '',
             active: club.active ? '1' : '0',
             logo: '',
+            admin_id: club.admin_id ? String(club.admin_id) : '',
         });
         setLogo(null);
         details.clearErrors();
+        setTeamList(teams);
+        setTeamErrors({});
+        setDraftName('');
+        setDraftError(undefined);
         setEditing(true);
     }
 
     function cancelEdit() {
         details.clearErrors();
         setLogo(null);
+        setTeamList(teams);
+        setTeamErrors({});
         setDraftOpen(false);
+        setDraftName('');
+        setDraftError(undefined);
         setEditing(false);
     }
 
@@ -156,6 +193,73 @@ function ClubTeamsEditor({
             body.append('active', details.data.active);
             if (logo) {
                 body.append('logo', logo);
+            }
+            if (canAssignAdmin) {
+                body.append('admin_id', details.data.admin_id);
+            }
+
+            const errors: Record<number, string> = {};
+            let teamsSaved = true;
+
+            for (const team of teamList) {
+                const original = teams.find((item) => item.id === team.id);
+
+                if (!original || original.name === team.name) {
+                    continue;
+                }
+
+                try {
+                    await api(`/api/teams/${team.id}`, {
+                        method: 'PATCH',
+                        body: {
+                            name: team.name,
+                            club_id: String(team.club_id),
+                        },
+                    });
+                } catch (error) {
+                    teamsSaved = false;
+
+                    if (error instanceof ApiError) {
+                        errors[team.id] =
+                            error.errors.name ?? 'That team could not be saved.';
+                    }
+                }
+            }
+
+            setTeamErrors(errors);
+
+            if (draftOpen && teamsSaved) {
+                try {
+                    const created = await api<Team>('/api/teams', {
+                        method: 'POST',
+                        body: {
+                            name: draftName,
+                            club_id: String(club.id),
+                        },
+                    });
+                    setTeamList((current) =>
+                        [...current, created].sort((left, right) =>
+                            left.name.localeCompare(right.name),
+                        ),
+                    );
+                    setDraftOpen(false);
+                    setDraftName('');
+                    setDraftError(undefined);
+                } catch (error) {
+                    teamsSaved = false;
+
+                    if (error instanceof ApiError) {
+                        setDraftError(
+                            error.errors.name ??
+                                error.errors.club_id ??
+                                'That team could not be saved.',
+                        );
+                    }
+                }
+            }
+
+            if (!teamsSaved) {
+                return;
             }
 
             await api(`/api/clubs/${club.id}`, {
@@ -219,6 +323,34 @@ function ClubTeamsEditor({
                         {editing ? (
                             <form id="club-details" onSubmit={saveClub}>
                                 <div className="mt-4 grid gap-4 px-6">
+                                    <div>
+                                        <label className="text-sm text-[var(--tl-faded)]">
+                                            Logo
+                                        </label>
+                                        {(logoPreview || club.logo) && (
+                                            <img
+                                                src={logoPreview ?? club.logo ?? ''}
+                                                alt=""
+                                                className="mt-2 size-40 rounded-2xl object-contain"
+                                            />
+                                        )}
+                                        <input
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp,image/gif"
+                                            aria-label="Club logo"
+                                            onChange={(event) =>
+                                                setLogo(
+                                                    event.target.files?.[0] ??
+                                                        null,
+                                                )
+                                            }
+                                            className={`${fileClass} mt-2`}
+                                        />
+                                        <InputError
+                                            message={details.errors.logo}
+                                            className="mt-2"
+                                        />
+                                    </div>
                                     <div>
                                         <label className="text-sm text-[var(--tl-faded)]">
                                             Name
@@ -301,106 +433,79 @@ function ClubTeamsEditor({
                                             className="mt-2"
                                         />
                                     </div>
-                                    <div>
-                                        <label className="text-sm text-[var(--tl-faded)]">
-                                            Status
-                                        </label>
-                                        <select
-                                            value={details.data.active}
-                                            onChange={(event) =>
-                                                details.setData(
-                                                    'active',
-                                                    event.target.value,
-                                                )
-                                            }
-                                            aria-label="Club status"
-                                            className={`${fieldClass} mt-1 w-full`}
-                                        >
-                                            <option value="1">Active</option>
-                                            <option value="0">Inactive</option>
-                                        </select>
-                                        <InputError
-                                            message={details.errors.active}
-                                            className="mt-2"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-sm text-[var(--tl-faded)]">
-                                            Logo
-                                        </label>
-                                        {club.logo && (
-                                            <img
-                                                src={club.logo}
-                                                alt=""
-                                                className="mt-2 h-16 w-16 rounded-2xl object-cover"
+                                    {canAssignAdmin && (
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Club admin
+                                            </label>
+                                            <select
+                                                value={details.data.admin_id}
+                                                onChange={(event) =>
+                                                    details.setData(
+                                                        'admin_id',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                aria-label="Club admin"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                            >
+                                                <option value="">
+                                                    Please select
+                                                </option>
+                                                {adminChoices.map((person) => (
+                                                    <option
+                                                        key={person.id}
+                                                        value={person.id}
+                                                    >
+                                                        {person.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <InputError
+                                                message={details.errors.admin_id}
+                                                className="mt-2"
                                             />
-                                        )}
-                                        <input
-                                            type="file"
-                                            accept="image/jpeg,image/png,image/webp,image/gif"
-                                            aria-label="Club logo"
-                                            onChange={(event) =>
-                                                setLogo(
-                                                    event.target.files?.[0] ??
-                                                        null,
-                                                )
-                                            }
-                                            className={`${fileClass} mt-2`}
-                                        />
-                                        <InputError
-                                            message={details.errors.logo}
-                                            className="mt-2"
-                                        />
-                                    </div>
+                                        </div>
+                                    )}
+
                                 </div>
                             </form>
                         ) : (
-                            <dl className="mt-6 grid gap-6 px-6">
-                                {club.logo && (
+                            <div className="mt-6 flex items-start gap-6 px-6">
+                                <dl className="grid min-w-0 flex-1 gap-6">
                                     <div>
                                         <dt className="text-sm text-[var(--tl-faded)]">
-                                            Logo
+                                            Name
                                         </dt>
-                                        <dd className="mt-2">
-                                            <img
-                                                src={club.logo}
-                                                alt=""
-                                                className="h-16 w-16 rounded-2xl object-cover"
-                                            />
+                                        <dd className="mt-1 text-lg">
+                                            {club.name}
                                         </dd>
                                     </div>
+                                    <div>
+                                        <dt className="text-sm text-[var(--tl-faded)]">
+                                            Type
+                                        </dt>
+                                        <dd className="mt-1 text-lg">
+                                            {clubTypeLabel(club.club_type)}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt className="text-sm text-[var(--tl-faded)]">
+                                            Location
+                                        </dt>
+                                        <dd className="mt-1 text-lg">
+                                            {club.location ?? 'Not set'}
+                                        </dd>
+                                    </div>
+                                </dl>
+                                {club.logo && (
+                                    <img
+                                        src={club.logo}
+                                        alt=""
+                                        className="size-28 shrink-0 rounded-2xl object-contain sm:size-40"
+                                    />
                                 )}
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Name
-                                    </dt>
-                                    <dd className="mt-1 text-lg">{club.name}</dd>
-                                </div>
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Type
-                                    </dt>
-                                    <dd className="mt-1 text-lg">
-                                        {clubTypeLabel(club.club_type)}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Location
-                                    </dt>
-                                    <dd className="mt-1 text-lg">
-                                        {club.location ?? 'Not set'}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Status
-                                    </dt>
-                                    <dd className="mt-1 text-lg">
-                                        {club.active ? 'Active' : 'Inactive'}
-                                    </dd>
-                                </div>
-                            </dl>
+                            </div>
                         )}
 
                         <div className="mt-8 grid gap-4 px-6 pb-6">
@@ -412,7 +517,11 @@ function ClubTeamsEditor({
                                     {editing && (
                                         <button
                                             type="button"
-                                            onClick={() => setDraftOpen(true)}
+                                            onClick={() => {
+                                                setDraftName('');
+                                                setDraftError(undefined);
+                                                setDraftOpen(true);
+                                            }}
                                             disabled={draftOpen}
                                             className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
                                         >
@@ -420,33 +529,62 @@ function ClubTeamsEditor({
                                         </button>
                                     )}
                                 </div>
-                                {teams.length === 0 && !draftOpen ? (
+                                {teamList.length === 0 && !draftOpen ? (
                                     <p className="mt-4 text-sm text-[var(--tl-faded)]">
                                         No teams attached yet.
                                     </p>
                                 ) : editing ? (
                                     <ul className="mt-4 divide-y divide-white/10">
-                                        {teams.map((team) => (
+                                        {teamList.map((team) => (
                                             <TeamRow
                                             key={team.id}
                                             team={team}
-                                            onChanged={onChanged}
+                                            error={teamErrors[team.id]}
+                                            onName={(name) => {
+                                                setTeamErrors((current) => {
+                                                    const next = { ...current };
+                                                    delete next[team.id];
+
+                                                    return next;
+                                                });
+                                                setTeamList((current) =>
+                                                    current.map((item) =>
+                                                        item.id === team.id
+                                                            ? { ...item, name }
+                                                            : item,
+                                                    ),
+                                                );
+                                            }}
+                                            onRemoved={() =>
+                                                setTeamList((current) =>
+                                                    current.filter(
+                                                        (item) =>
+                                                            item.id !== team.id,
+                                                    ),
+                                                )
+                                            }
                                             onDeleteError={setDeleteError}
                                         />
                                         ))}
                                         {draftOpen && (
                                             <NewTeamRow
-                                                clubId={club.id}
+                                                name={draftName}
+                                                error={draftError}
+                                                onName={(name) => {
+                                                    setDraftError(undefined);
+                                                    setDraftName(name);
+                                                }}
                                                 onDone={() => {
                                                     setDraftOpen(false);
-                                                    onChanged();
+                                                    setDraftName('');
+                                                    setDraftError(undefined);
                                                 }}
                                             />
                                         )}
                                     </ul>
                                 ) : (
                                     <ul className="mt-4 divide-y divide-white/10">
-                                        {teams.map((team) => (
+                                        {teamList.map((team) => (
                                             <li key={team.id} className="py-3">
                                                 {team.name}
                                             </li>
@@ -457,14 +595,16 @@ function ClubTeamsEditor({
 
                             <section className="rounded-2xl border border-white/10 bg-[var(--tl-highlight)] p-5">
                                 <h3 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
-                                    Associated users
+                                    Associated Players
                                 </h3>
-                                {canEdit && editing ? (
+                                {canEdit ? (
                                     <ClubMembers
                                         key={users
                                             .map((person) => person.id)
                                             .join('-')}
                                         clubId={club.id}
+                                        adminId={club.admin_id}
+                                        canAssignAdmin={canAssignAdmin}
                                         members={members}
                                         users={users}
                                         onChanged={onChanged}
@@ -476,8 +616,16 @@ function ClubTeamsEditor({
                                 ) : (
                                     <ul className="mt-4 divide-y divide-white/10">
                                         {members.map((member) => (
-                                            <li key={member.id} className="py-3">
-                                                {member.name}
+                                            <li
+                                                key={member.id}
+                                                className="flex items-center justify-between gap-3 py-3"
+                                            >
+                                                <span>{member.name}</span>
+                                                {member.id === club.admin_id && (
+                                                    <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
+                                                        Club admin
+                                                    </span>
+                                                )}
                                             </li>
                                         ))}
                                     </ul>
@@ -515,11 +663,15 @@ function ClubTeamsEditor({
 
 function ClubMembers({
     clubId,
+    adminId,
+    canAssignAdmin,
     members,
     users,
     onChanged,
 }: {
     clubId: number;
+    adminId: number | null;
+    canAssignAdmin: boolean;
     members: Person[];
     users: Person[];
     onChanged: () => void;
@@ -549,45 +701,9 @@ function ClubMembers({
 
     return (
         <div>
-            {members.length === 0 ? (
-                <p className="mt-4 text-sm text-[var(--tl-faded)]">
-                    No one is associated with this club yet.
-                </p>
-            ) : (
-                <ul className="mt-4 divide-y divide-white/10">
-                    {members.map((member) => (
-                        <li
-                            key={member.id}
-                            className="flex items-center justify-between gap-3 py-3"
-                        >
-                            <span>
-                                {member.name}
-                                {member.email && (
-                                    <span className="ml-2 text-sm text-[var(--tl-faded)]">
-                                        {member.email}
-                                    </span>
-                                )}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    api(
-                                        `/api/clubs/${clubId}/users/${member.id}`,
-                                        { method: 'DELETE' },
-                                    ).then(onChanged)
-                                }
-                                aria-label={`Remove ${member.name}`}
-                                className="grid size-10 place-items-center rounded-full border border-white/15 text-[var(--tl-faded)] hover:text-white"
-                            >
-                                <Trash2 className="size-4" />
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
             <form
                 onSubmit={attach}
-                className="mt-4 flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-start"
+                className="mt-4 flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-start"
             >
                 <div className="min-w-0 flex-1">
                     <select
@@ -600,7 +716,7 @@ function ClubMembers({
                         disabled={users.length === 0}
                     >
                         {users.length === 0 && (
-                            <option value="">No other users</option>
+                            <option value="">No players left to add</option>
                         )}
                         {users.map((person) => (
                             <option key={person.id} value={person.id}>
@@ -618,48 +734,79 @@ function ClubMembers({
                     Add person
                 </button>
             </form>
+            {members.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    No one is associated with this club yet.
+                </p>
+            ) : (
+                <ul className="mt-4 divide-y divide-white/10">
+                    {members.map((member) => (
+                        <li
+                            key={member.id}
+                            className="flex items-center justify-between gap-3 py-3"
+                        >
+                            <span>{member.name}</span>
+                            <span className="flex items-center gap-2">
+                                {member.id === adminId && (
+                                    <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
+                                        Club admin
+                                    </span>
+                                )}
+                                {canAssignAdmin && member.id !== adminId && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            api(
+                                                `/api/clubs/${clubId}/users/${member.id}/admin`,
+                                                { method: 'POST' },
+                                            ).then(onChanged)
+                                        }
+                                        className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                    >
+                                        Make club admin
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        api(
+                                            `/api/clubs/${clubId}/users/${member.id}`,
+                                            { method: 'DELETE' },
+                                        ).then(onChanged)
+                                    }
+                                    aria-label={`Remove ${member.name}`}
+                                    className="grid size-10 place-items-center rounded-full border border-white/15 text-[var(--tl-faded)] hover:text-white"
+                                >
+                                    <Trash2 className="size-4" />
+                                </button>
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
         </div>
     );
 }
 
 function TeamRow({
     team,
-    onChanged,
+    error,
+    onName,
+    onRemoved,
     onDeleteError,
 }: {
     team: Team;
-    onChanged: () => void;
+    error?: string;
+    onName: (name: string) => void;
+    onRemoved: () => void;
     onDeleteError: (message: string) => void;
 }) {
-    const form = useForm({
-        name: team.name,
-        club_id: String(team.club_id),
-    });
     const [confirming, setConfirming] = useState(false);
-
-    async function save(event: FormEvent) {
-        event.preventDefault();
-        form.clearErrors();
-
-        try {
-            await api(`/api/teams/${team.id}`, {
-                method: 'PATCH',
-                body: form.data,
-            });
-            onChanged();
-        } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    form.setError(field as 'name', message);
-                }
-            }
-        }
-    }
 
     async function remove() {
         try {
             await api(`/api/teams/${team.id}`, { method: 'DELETE' });
-            onChanged();
+            onRemoved();
         } catch (error) {
             if (error instanceof ApiError) {
                 onDeleteError(
@@ -671,31 +818,21 @@ function TeamRow({
 
     return (
         <li>
-            <form
-                onSubmit={save}
-                className="grid gap-3 py-3 md:grid-cols-[1fr_auto]"
-            >
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
                 <div>
                     <input
-                        value={form.data.name}
-                        onChange={(event) =>
-                            form.setData('name', event.target.value)
-                        }
+                        value={team.name}
+                        onChange={(event) => onName(event.target.value)}
+                        form="club-details"
+                        aria-label={`Name for ${team.name}`}
                         className={`${fieldClass} w-full`}
                         required
                         minLength={5}
                         maxLength={255}
                     />
-                    <InputError message={form.errors.name} className="mt-2" />
+                    <InputError message={error} className="mt-2" />
                 </div>
                 <div className="flex gap-2">
-                    <button
-                        type="submit"
-                        disabled={form.processing}
-                        className="h-10 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
-                    >
-                        Save
-                    </button>
                     {confirming ? (
                         <button
                             type="button"
@@ -714,51 +851,30 @@ function TeamRow({
                         </button>
                     )}
                 </div>
-            </form>
+            </div>
         </li>
     );
 }
 
 function NewTeamRow({
-    clubId,
+    name,
+    error,
+    onName,
     onDone,
 }: {
-    clubId: number;
+    name: string;
+    error?: string;
+    onName: (name: string) => void;
     onDone: () => void;
 }) {
-    const form = useForm({
-        name: '',
-        club_id: String(clubId),
-    });
-
-    async function save(event: FormEvent) {
-        event.preventDefault();
-        form.clearErrors();
-
-        try {
-            await api('/api/teams', { method: 'POST', body: form.data });
-            onDone();
-        } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    form.setError(field as 'name', message);
-                }
-            }
-        }
-    }
-
     return (
         <li>
-            <form
-                onSubmit={save}
-                className="grid gap-3 py-3 md:grid-cols-[1fr_auto]"
-            >
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
                 <div>
                     <input
-                        value={form.data.name}
-                        onChange={(event) =>
-                            form.setData('name', event.target.value)
-                        }
+                        value={name}
+                        onChange={(event) => onName(event.target.value)}
+                        form="club-details"
                         placeholder="Team name"
                         aria-label="Team name"
                         className={`${fieldClass} w-full`}
@@ -767,29 +883,16 @@ function NewTeamRow({
                         maxLength={255}
                         autoFocus
                     />
-                    <InputError message={form.errors.name} className="mt-2" />
-                    <InputError
-                        message={form.errors.club_id}
-                        className="mt-2"
-                    />
+                    <InputError message={error} className="mt-2" />
                 </div>
-                <div className="flex gap-2">
-                    <button
-                        type="submit"
-                        disabled={form.processing}
-                        className="h-10 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
-                    >
-                        Save
-                    </button>
-                    <button
-                        type="button"
-                        onClick={onDone}
-                        className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
-                    >
-                        Cancel
-                    </button>
-                </div>
-            </form>
+                <button
+                    type="button"
+                    onClick={onDone}
+                    className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                >
+                    Cancel
+                </button>
+            </div>
         </li>
     );
 }

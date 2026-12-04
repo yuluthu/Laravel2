@@ -33,7 +33,7 @@ export default function AuthSimpleLayout({
                         <span className="grid size-8 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-text)]">
                             <Trophy className="size-4" />
                         </span>
-                        QuadTrack
+                        {import.meta.env.VITE_APP_NAME}
                     </Link>
                     <div className="space-y-2">
                         <h1 className="text-2xl font-semibold tracking-tight">

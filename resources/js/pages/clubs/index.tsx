@@ -23,6 +23,7 @@ type Club = {
     club_type: number;
     active: boolean;
     teams_count: number;
+    players_count: number;
 };
 
 const fieldClass =
@@ -32,9 +33,13 @@ const fileClass =
     'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-text)]';
 
 export default function ClubsIndex() {
-    const signedIn = Boolean(usePage().props.auth.user);
+    const siteAdmin = Boolean(usePage().props.auth.user?.is_admin);
     const [clubs, setClubs] = useState<Club[]>([]);
     const [locations, setLocations] = useState<string[]>([]);
+    const [canAssignAdmin, setCanAssignAdmin] = useState(false);
+    const [adminChoices, setAdminChoices] = useState<
+        { id: number; name: string }[]
+    >([]);
     const [saving, setSaving] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
     const [logoKey, setLogoKey] = useState(0);
@@ -44,15 +49,21 @@ export default function ClubsIndex() {
         location: '',
         active: '1',
         logo: '',
+        admin_id: '',
     });
 
     function loadClubs() {
-        api<{ clubs: Club[]; locations: string[] }>('/api/clubs').then(
-            (data) => {
-                setClubs(data.clubs);
-                setLocations(data.locations);
-            },
-        );
+        api<{
+            clubs: Club[];
+            locations: string[];
+            canAssignAdmin: boolean;
+            adminChoices: { id: number; name: string }[];
+        }>('/api/clubs').then((data) => {
+            setClubs(data.clubs);
+            setLocations(data.locations);
+            setCanAssignAdmin(data.canAssignAdmin);
+            setAdminChoices(data.adminChoices);
+        });
     }
 
     useEffect(() => {
@@ -73,9 +84,12 @@ export default function ClubsIndex() {
             if (logo) {
                 body.append('logo', logo);
             }
+            if (canAssignAdmin) {
+                body.append('admin_id', add.data.admin_id);
+            }
 
             await api('/api/clubs', { method: 'POST', body });
-            add.reset('name');
+            add.reset('name', 'admin_id');
             setLogo(null);
             setLogoKey((key) => key + 1);
             loadClubs();
@@ -103,7 +117,7 @@ export default function ClubsIndex() {
                         Clubs
                     </h1>
 
-                    {signedIn && (
+                    {siteAdmin && (
                     <form
                         onSubmit={createClub}
                         className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
@@ -219,6 +233,35 @@ export default function ClubsIndex() {
                                 className="mt-2"
                             />
                         </div>
+                        {canAssignAdmin && (
+                            <div className="mt-3 max-w-md">
+                                <label className="text-sm text-[var(--tl-faded)]">
+                                    Club admin
+                                </label>
+                                <select
+                                    value={add.data.admin_id}
+                                    onChange={(event) =>
+                                        add.setData(
+                                            'admin_id',
+                                            event.target.value,
+                                        )
+                                    }
+                                    aria-label="Club admin"
+                                    className={`${fieldClass} mt-1 w-full`}
+                                >
+                                    <option value="">Please select</option>
+                                    {adminChoices.map((person) => (
+                                        <option key={person.id} value={person.id}>
+                                            {person.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <InputError
+                                    message={add.errors.admin_id}
+                                    className="mt-2"
+                                />
+                            </div>
+                        )}
                     </form>
                     )}
 
@@ -261,6 +304,13 @@ export default function ClubsIndex() {
                                         {club.teams_count === 1
                                             ? 'team'
                                             : 'teams'}
+                                        <span className="mx-2 text-[var(--tl-dark)]">
+                                            ·
+                                        </span>
+                                        {club.players_count}{' '}
+                                        {club.players_count === 1
+                                            ? 'player'
+                                            : 'players'}
                                     </p>
                                 </Link>
                             </li>

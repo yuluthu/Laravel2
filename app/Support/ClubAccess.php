@@ -17,9 +17,6 @@ class ClubAccess
             return true;
         }
 
-        return DB::table('club_user')
-            ->where('club_id', $clubId)
-            ->where('user_id', $user->id)
-            ->exists();
+        return (int) DB::table('clubs')->where('id', $clubId)->value('admin_id') === (int) $user->id;
     }
 }

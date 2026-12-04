@@ -41,11 +41,12 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                             <span className="grid size-8 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-text)]">
                                 <Trophy className="size-4" />
                             </span>
-                            QuadTrack
+                            {import.meta.env.VITE_APP_NAME}
                         </Link>
                         <nav className="hidden items-center gap-1 text-sm md:flex">
                             <SiteLinks
                                 signedIn={signedIn}
+                                siteAdmin={Boolean(auth.user?.is_admin)}
                             />
                         </nav>
                     </div>
@@ -70,6 +71,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                     <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-4 text-sm md:hidden">
                         <SiteLinks
                             signedIn={signedIn}
+                            siteAdmin={Boolean(auth.user?.is_admin)}
                             onNavigate={() => setOpen(false)}
                         />
                         <div className="border-t border-white/10" />
@@ -97,9 +99,11 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
 
 function SiteLinks({
     signedIn,
+    siteAdmin,
     onNavigate,
 }: {
     signedIn: boolean;
+    siteAdmin: boolean;
     onNavigate?: () => void;
 }) {
     return (
@@ -127,6 +131,15 @@ function SiteLinks({
             >
                 Tournaments
             </Link>
+            {signedIn && siteAdmin && (
+                <Link
+                    href="/admin"
+                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                    onClick={onNavigate}
+                >
+                    Admin
+                </Link>
+            )}
         </>
     );
 }

@@ -13,10 +13,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClubsController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $clubs = DB::table('clubs')
-            ->leftJoin('teams', 'teams.club_id', '=', 'clubs.id')
             ->select([
                 'clubs.id',
                 'clubs.name',
@@ -24,8 +23,8 @@ class ClubsController extends Controller
                 'clubs.club_type',
                 'clubs.active',
             ])
-            ->selectRaw('count(teams.id) as teams_count')
-            ->groupBy('clubs.id', 'clubs.name', 'clubs.logo', 'clubs.club_type', 'clubs.active')
+            ->selectRaw('(select count(*) from teams where teams.club_id = clubs.id) as teams_count')
+            ->selectRaw('(select count(*) from club_user where club_user.club_id = clubs.id) as players_count')
             ->orderBy('clubs.name')
             ->get()
             ->map(fn ($club) => [
@@ -35,42 +34,71 @@ class ClubsController extends Controller
                 'club_type' => (int) $club->club_type,
                 'active' => (bool) $club->active,
                 'teams_count' => (int) $club->teams_count,
+                'players_count' => (int) $club->players_count,
             ])
             ->values();
+
+        $siteAdmin = (bool) $request->user()?->is_admin;
 
         return response()->json([
             'clubs' => $clubs,
             'locations' => UkPlaces::all(),
+            'canAssignAdmin' => $siteAdmin,
+            'adminChoices' => $siteAdmin ? $this->adminChoices() : [],
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
+        abort_unless($request->user()?->is_admin, 403);
+
         $data = $this->validatedClub($request);
 
-        $clubId = DB::table('clubs')->insertGetId([
-            'name' => $data['name'],
-            'logo' => Logo::store($request, 'clubs'),
-            'club_type' => $data['club_type'],
-            'location' => $data['location'],
-            'active' => $data['active'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        if (DB::table('teams')->where('name', $data['name'])->exists()) {
+            return response()->json([
+                'errors' => [
+                    'name' => ['A team with that name already exists.'],
+                ],
+            ], 422);
+        }
 
-        DB::table('club_user')->insert([
-            'club_id' => $clubId,
-            'user_id' => $request->user()->id,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $clubId = DB::transaction(function () use ($request, $data) {
+            $clubId = DB::table('clubs')->insertGetId([
+                'name' => $data['name'],
+                'logo' => Logo::store($request, 'clubs'),
+                'club_type' => $data['club_type'],
+                'location' => $data['location'],
+                'active' => $data['active'],
+                'admin_id' => $request->user()?->is_admin ? $data['admin_id'] : null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('teams')->insert([
+                'name' => $data['name'],
+                'club_id' => $clubId,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if (! DB::table('club_user')->where('user_id', $request->user()->id)->exists()) {
+                DB::table('club_user')->insert([
+                    'club_id' => $clubId,
+                    'user_id' => $request->user()->id,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            return $clubId;
+        });
 
         return response()->json(['id' => $clubId], 201);
     }
 
     public function update(Request $request, int $club): JsonResponse
     {
-        $record = DB::table('clubs')->where('id', $club)->first(['id', 'logo']);
+        $record = DB::table('clubs')->where('id', $club)->first(['id', 'logo', 'admin_id']);
         abort_unless($record !== null, 404);
         abort_unless(ClubAccess::allows($request->user(), $club), 403);
 
@@ -82,6 +110,7 @@ class ClubsController extends Controller
             'club_type' => $data['club_type'],
             'location' => $data['location'],
             'active' => $data['active'],
+            'admin_id' => $request->user()?->is_admin ? $data['admin_id'] : $record->admin_id,
             'updated_at' => now(),
         ]);
 
@@ -98,14 +127,37 @@ class ClubsController extends Controller
                 'required',
                 'integer',
                 'exists:users,id',
-                Rule::unique('club_user', 'user_id')->where('club_id', $club),
+                Rule::unique('club_user', 'user_id'),
             ],
+        ], [
+            'user_id.unique' => 'That player is already associated with a club.',
         ]);
 
         DB::table('club_user')->insert([
             'club_id' => $club,
             'user_id' => $data['user_id'],
             'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json(null, 204);
+    }
+
+    public function assignAdmin(Request $request, int $club, int $user): JsonResponse
+    {
+        abort_unless(DB::table('clubs')->where('id', $club)->exists(), 404);
+        abort_unless($request->user()?->is_admin, 403);
+
+        if (! DB::table('club_user')->where('club_id', $club)->where('user_id', $user)->exists()) {
+            return response()->json([
+                'errors' => [
+                    'user_id' => ['Choose a player from this club.'],
+                ],
+            ], 422);
+        }
+
+        DB::table('clubs')->where('id', $club)->update([
+            'admin_id' => $user,
             'updated_at' => now(),
         ]);
 
@@ -124,12 +176,20 @@ class ClubsController extends Controller
 
         abort_unless($removed > 0, 404);
 
+        DB::table('clubs')
+            ->where('id', $club)
+            ->where('admin_id', $user)
+            ->update([
+                'admin_id' => null,
+                'updated_at' => now(),
+            ]);
+
         return response()->json(null, 204);
     }
 
     public function teams(int $club): JsonResponse
     {
-        $record = DB::table('clubs')->where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active']);
+        $record = DB::table('clubs')->where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active', 'admin_id']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -148,6 +208,7 @@ class ClubsController extends Controller
 
         $user = request()->user();
         $canEdit = ClubAccess::allows($user, (int) $record->id);
+        $siteAdmin = (bool) $user?->is_admin;
 
         $members = DB::table('club_user')
             ->join('users', 'users.id', '=', 'club_user.user_id')
@@ -161,10 +222,15 @@ class ClubsController extends Controller
             ])
             ->values();
 
+        $taken = DB::table('club_user')->pluck('user_id');
+        $available = DB::table('users')->orderBy('name');
+
+        if ($taken->isNotEmpty()) {
+            $available->whereNotIn('id', $taken);
+        }
+
         $users = $canEdit
-            ? DB::table('users')
-                ->whereNotIn('id', $members->pluck('id'))
-                ->orderBy('name')
+            ? $available
                 ->get(['id', 'name', 'email'])
                 ->map(fn ($person) => [
                     'id' => (int) $person->id,
@@ -182,10 +248,13 @@ class ClubsController extends Controller
                 'club_type' => (int) $record->club_type,
                 'location' => $record->location,
                 'active' => (bool) $record->active,
+                'admin_id' => $record->admin_id !== null ? (int) $record->admin_id : null,
             ],
             'locations' => UkPlaces::all(),
             'teams' => $teams,
             'canEdit' => $canEdit,
+            'canAssignAdmin' => $siteAdmin,
+            'adminChoices' => $siteAdmin ? $this->adminChoices() : [],
             'members' => $members->map(fn ($member) => [
                 'id' => $member['id'],
                 'name' => $member['name'],
@@ -196,11 +265,11 @@ class ClubsController extends Controller
     }
 
     /**
-     * @return array{name: string, club_type: int, location: string, active: bool}
+     * @return array{name: string, club_type: int, location: string, active: bool, admin_id: int|null}
      */
     private function validatedClub(Request $request, ?int $club = null): array
     {
-        $data = $request->validate([
+        $rules = [
             'name' => [
                 'required',
                 'string',
@@ -213,13 +282,35 @@ class ClubsController extends Controller
             'location' => ['required', 'string', Rule::in(UkPlaces::all())],
             'active' => ['required', 'boolean'],
             'logo' => Logo::rules(),
-        ]);
+        ];
+
+        if ($request->user()?->is_admin) {
+            $rules['admin_id'] = ['nullable', 'integer', 'exists:users,id'];
+        }
+
+        $data = $request->validate($rules);
 
         return [
             'name' => $data['name'],
             'club_type' => (int) $data['club_type'],
             'location' => $data['location'],
             'active' => (bool) $data['active'],
+            'admin_id' => isset($data['admin_id']) ? (int) $data['admin_id'] : null,
         ];
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array{id: int, name: string}>
+     */
+    private function adminChoices()
+    {
+        return DB::table('users')
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn ($person) => [
+                'id' => (int) $person->id,
+                'name' => $person->name,
+            ])
+            ->values();
     }
 }

@@ -5,6 +5,7 @@ import Query from '@/api/Query';
 export type BoardTeam = {
     id: number;
     name: string;
+    logo: string | null;
 };
 
 export type BoardFixture = {
@@ -28,6 +29,8 @@ export type BoardData = {
 type BoardProps = {
     initial?: BoardData | null;
     summary?: boolean;
+    logos?: boolean;
+    roster?: boolean;
     heading?: 'tournament' | 'weekend';
     className?: string;
 };
@@ -35,10 +38,12 @@ type BoardProps = {
 export default function Board({
     initial = null,
     summary = false,
+    logos = false,
+    roster = false,
     heading = '',
     className = '',
 }: BoardProps) {
-    const { board, status, refresh } = useBoardState(initial);
+    const { board, status, refresh } = useBoardState(initial, roster);
 
     return (
         <div className={className}>
@@ -76,7 +81,7 @@ export default function Board({
                             type="button"
                             className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] p-2 text-[var(--tl-primary)]"
                             aria-label="Refresh the board"
-                            onClick={() => void refresh()}
+                            onClick={refresh}
                         >
                             <RefreshCw className="size-4" />
                         </button>
@@ -92,11 +97,39 @@ export default function Board({
                                 <p className="text-xs text-[var(--tl-dark)]">
                                     {fixture.group}
                                 </p>
-                                <p className="font-medium">
-                                    {teamName(board?.teams ?? [], fixture.team_a_id)}
-                                    <span className="mx-2 text-[var(--tl-dark)]">vs</span>
-                                    {teamName(board?.teams ?? [], fixture.team_b_id)}
-                                </p>
+                                {logos ? (
+                                    <p className="mt-2 flex items-center gap-3">
+                                        <TeamMark
+                                            team={teamFor(
+                                                board?.teams ?? [],
+                                                fixture.team_a_id,
+                                            )}
+                                        />
+                                        <span className="text-sm text-[var(--tl-dark)]">
+                                            vs
+                                        </span>
+                                        <TeamMark
+                                            team={teamFor(
+                                                board?.teams ?? [],
+                                                fixture.team_b_id,
+                                            )}
+                                        />
+                                    </p>
+                                ) : (
+                                    <p className="font-medium">
+                                        {teamFor(
+                                            board?.teams ?? [],
+                                            fixture.team_a_id,
+                                        ).name}
+                                        <span className="mx-2 text-[var(--tl-dark)]">
+                                            vs
+                                        </span>
+                                        {teamFor(
+                                            board?.teams ?? [],
+                                            fixture.team_b_id,
+                                        ).name}
+                                    </p>
+                                )}
                             </div>
                             <div className="text-right">
                                 <p className="font-semibold tabular-nums">
@@ -129,28 +162,39 @@ function Stat({ label, value }: { label: string; value: string }) {
     );
 }
 
-function useBoardState(initial: BoardData | null): {
+function useBoardState(initial: BoardData | null, roster: boolean): {
     board: BoardData | null;
     status: 'live' | 'error';
-    refresh: () => Promise<void>;
+    refresh: () => void;
 } {
     const [board, setBoard] = useState<BoardData | null>(initial);
     const [status, setStatus] = useState<'live' | 'error'>('live');
+    const [cycle, setCycle] = useState(0);
 
-    const refresh = useCallback(async () => {
+    const reload = useCallback(async () => {
         try {
-            const next = (await Query('board')) as BoardData;
+            const next = (await Query(roster ? 'board?roster=1' : 'board')) as BoardData;
 
             setBoard(next);
             setStatus('live');
         } catch {
             setStatus('error');
         }
+    }, [roster]);
+
+    const refresh = useCallback(() => {
+        setCycle((value) => value + 1);
     }, []);
 
     useEffect(() => {
-        void refresh();
-    }, [refresh]);
+        void reload();
+
+        const timer = window.setInterval(() => {
+            void reload();
+        }, 10000);
+
+        return () => window.clearInterval(timer);
+    }, [reload, cycle]);
 
     return { board, status, refresh };
 }
@@ -167,8 +211,37 @@ function statusLabel(status: 'live' | 'error', board: BoardData | null): ReactNo
     return `Updated ${formatPolledAt(board.polled_at)}`;
 }
 
-function teamName(teams: BoardTeam[], id: number): string {
-    return teams.find((team) => team.id === id)?.name ?? 'Unknown';
+function teamFor(teams: BoardTeam[], id: number): BoardTeam {
+    return (
+        teams.find((team) => team.id === id) ?? {
+            id,
+            name: 'Unknown',
+            logo: null,
+        }
+    );
+}
+
+function TeamMark({ team }: { team: BoardTeam }) {
+    if (team.logo) {
+        return (
+            <img
+                src={team.logo}
+                alt={team.name}
+                title={team.name}
+                className="size-12 rounded-xl object-contain"
+            />
+        );
+    }
+
+    return (
+        <div
+            title={team.name}
+            aria-label={team.name}
+            className="grid size-12 place-items-center rounded-xl bg-white/10 text-lg font-semibold"
+        >
+            {team.name.slice(0, 1)}
+        </div>
+    );
 }
 
 function scoreLabel(fixture: BoardFixture): string {

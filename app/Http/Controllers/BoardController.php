@@ -2,16 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\GameScores;
+use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class BoardController extends Controller
 {
-    public function show(): JsonResponse
+    public function show(Request $request): JsonResponse
     {
-        return response()->json($this->payload());
+        return response()->json($this->payload(
+            $request->boolean('roster'),
+            $request->user()?->id,
+        ));
     }
 
     /**
@@ -19,7 +25,7 @@ class BoardController extends Controller
      *     tournament: string,
      *     polled_at: string,
      *     source: string,
-     *     teams: array<int, array{id: int, name: string}>,
+     *     teams: array<int, array{id: int, name: string, logo: string|null}>,
      *     fixtures: array<int, array{
      *         group: string,
      *         team_a_id: int,
@@ -31,36 +37,75 @@ class BoardController extends Controller
      *     }>
      * }
      */
-    public function payload(): array
+    public function payload(bool $roster = false, ?int $userId = null): array
     {
         try {
-            $teams = DB::table('teams')->select('id', 'name')->orderBy('name')->get();
-            $games = DB::table('games')->orderBy('start_time')->limit(8)->get();
+            $teams = DB::table('teams')
+                ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
+                ->select('teams.id', 'teams.name', 'clubs.logo')
+                ->orderBy('teams.name')
+                ->get();
+            $latest = DB::table('tournaments')
+                ->orderByDesc('date_start')
+                ->orderByDesc('id')
+                ->first(['id', 'name']);
 
-            if ($teams->isNotEmpty() && $games->isNotEmpty()) {
-                return [
-                    'tournament' => 'This weekend',
+            if ($latest === null || $teams->isEmpty()) {
+                return $this->sample();
+            }
+
+            $games = DB::table('games')
+                ->where('tournament_id', (string) $latest->id)
+                ->where('start_time', '>=', now()->subHour())
+                ->orderBy('start_time')
+                ->limit(8);
+
+            if ($roster) {
+                $teamIds = $userId === null
+                    ? collect()
+                    : DB::table('tournament_rosters')
+                        ->where('tournament_id', $latest->id)
+                        ->where('user_id', $userId)
+                        ->pluck('team_id');
+
+                $games = $teamIds->isEmpty()
+                    ? collect()
+                    : $games->where(function ($query) use ($teamIds) {
+                        $query->whereIn('team_a_id', $teamIds)->orWhereIn('team_b_id', $teamIds);
+                    })->get();
+            } else {
+                $games = $games->get();
+            }
+
+            if (! $roster && $games->isEmpty() && ! DB::table('games')->where('tournament_id', (string) $latest->id)->exists()) {
+                return $this->sample();
+            }
+
+            $goals = GameScores::forGames($games->pluck('id'));
+
+            return [
+                    'tournament' => $latest->name,
                     'polled_at' => now()->toIso8601String(),
                     'source' => 'database',
                     'teams' => $teams->map(fn ($team) => [
                         'id' => (int) $team->id,
                         'name' => $team->name,
+                        'logo' => Logo::url($team->logo),
                     ])->values()->all(),
-                    'fixtures' => $games->map(function ($game) {
+                    'fixtures' => $games->map(function ($game) use ($goals) {
                         $kickoff = Carbon::parse($game->start_time);
 
                         return [
                             'group' => 'Fixture',
                             'team_a_id' => (int) $game->team_a_id,
                             'team_b_id' => (int) $game->team_b_id,
-                            'team_a_score' => null,
-                            'team_b_score' => null,
+                            'team_a_score' => $goals[(int) $game->id][(int) $game->team_a_id] ?? 0,
+                            'team_b_score' => $goals[(int) $game->id][(int) $game->team_b_id] ?? 0,
                             'when' => $kickoff->format('D · H:i'),
-                            'live' => $kickoff->isPast() && $kickoff->greaterThan(now()->subHours(2)),
+                            'live' => $kickoff->lessThanOrEqualTo(now()),
                         ];
                     })->values()->all(),
                 ];
-            }
         } catch (Throwable) {
             // The landing board still polls when the database is unreachable.
         }
@@ -73,7 +118,7 @@ class BoardController extends Controller
      *     tournament: string,
      *     polled_at: string,
      *     source: string,
-     *     teams: array<int, array{id: int, name: string}>,
+     *     teams: array<int, array{id: int, name: string, logo: string|null}>,
      *     fixtures: array<int, array{
      *         group: string,
      *         team_a_id: int,
@@ -92,14 +137,14 @@ class BoardController extends Controller
             'polled_at' => now()->toIso8601String(),
             'source' => 'sample',
             'teams' => [
-                ['id' => 1, 'name' => 'Riverside'],
-                ['id' => 2, 'name' => 'Harbour'],
-                ['id' => 3, 'name' => 'North End'],
-                ['id' => 4, 'name' => 'Kingsway'],
-                ['id' => 5, 'name' => 'Milltown'],
-                ['id' => 6, 'name' => 'Oakfield'],
-                ['id' => 7, 'name' => 'Westgate'],
-                ['id' => 8, 'name' => 'Priory'],
+                ['id' => 1, 'name' => 'Riverside', 'logo' => null],
+                ['id' => 2, 'name' => 'Harbour', 'logo' => null],
+                ['id' => 3, 'name' => 'North End', 'logo' => null],
+                ['id' => 4, 'name' => 'Kingsway', 'logo' => null],
+                ['id' => 5, 'name' => 'Milltown', 'logo' => null],
+                ['id' => 6, 'name' => 'Oakfield', 'logo' => null],
+                ['id' => 7, 'name' => 'Westgate', 'logo' => null],
+                ['id' => 8, 'name' => 'Priory', 'logo' => null],
             ],
             'fixtures' => [
                 [

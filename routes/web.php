@@ -18,6 +18,12 @@ Route::get('tournaments/{tournament}', function (int $tournament) {
         'tournamentId' => $tournament,
     ]);
 })->name('tournaments.show');
+Route::get('tournaments/{tournament}/games/{game}', function (int $tournament, int $game) {
+    return inertia('tournaments/game', [
+        'tournamentId' => $tournament,
+        'gameId' => $game,
+    ]);
+})->name('tournaments.games.show');
 Route::get('clubs/{club}/teams', function (int $club) {
     return inertia('clubs/teams', [
         'clubId' => $club,
@@ -27,6 +33,11 @@ Route::get('clubs/{club}/teams', function (int $club) {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
     Route::inertia('teams', 'teams/index')->name('teams.index');
+    Route::get('admin', function () {
+        abort_unless(auth()->user()?->is_admin, 403);
+
+        return inertia('admin/index');
+    })->name('admin');
 });
 
 require __DIR__.'/settings.php';

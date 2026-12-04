@@ -3,7 +3,11 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
-import { tournamentTypeLabel } from '@/lib/tournament-types';
+import { Spinner } from '@/components/ui/spinner';
+import {
+    tournamentTypeLabel,
+    tournamentTypeOptions,
+} from '@/lib/tournament-types';
 import { index as tournaments } from '@/routes/tournaments';
 
 const themeStyle = {
@@ -38,7 +42,65 @@ type AvailableTeam = {
     club_name: string | null;
 };
 
+type GameSide = {
+    id: number;
+    name: string;
+    club_name: string | null;
+    club_logo: string | null;
+};
+
+type Game = {
+    id: number;
+    start_time: string;
+    finished: boolean;
+    team_a_score: number | null;
+    team_b_score: number | null;
+    team_a: GameSide;
+    team_b: GameSide;
+};
+
+type StatPlayer = {
+    id: number;
+    name: string;
+    club_logo: string | null;
+    goals: number;
+    yellow_cards: number;
+    red_cards: number;
+    blue_cards: number;
+};
+
+type StatTeam = {
+    id: number;
+    name: string;
+    club_logo: string | null;
+    scored: number;
+    conceded: number;
+};
+
+type TournamentStats = {
+    players: StatPlayer[];
+    teams: StatTeam[];
+};
+
+type RosterPlayer = {
+    id: number;
+    name: string;
+};
+
+type Roster = {
+    team_id: number;
+    team_name: string;
+    club_name: string | null;
+    club_logo: string | null;
+    canManage: boolean;
+    players: RosterPlayer[];
+    available: RosterPlayer[];
+};
+
 const fieldClass =
+    'h-10 rounded-xl border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+
+const selectClass =
     'h-10 rounded-xl border border-white/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 const fileClass =
@@ -65,6 +127,28 @@ function formatDate(value: string): string {
     return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
 }
 
+function todayDate(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+
+    return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function dateNumber(value: string): number {
+    const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+
+    return year * 10000 + month * 100 + day;
+}
+
+function defaultGameStart(dateStart: string): string {
+    const start = dateStart.slice(0, 10);
+    const today = todayDate();
+    const date = dateNumber(start) < dateNumber(today) ? today : start;
+
+    return `${date}T09:00`;
+}
+
 export default function TournamentShow({
     tournamentId,
 }: {
@@ -74,13 +158,48 @@ export default function TournamentShow({
     const [teams, setTeams] = useState<SignedUpTeam[]>([]);
     const [canEdit, setCanEdit] = useState(false);
     const [canAddTeams, setCanAddTeams] = useState(false);
+    const [canAddGames, setCanAddGames] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [savingDetails, setSavingDetails] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
+    const [logoPreview, setLogoPreview] = useState<string | null>(null);
     const [logoKey, setLogoKey] = useState(0);
-    const [savingLogo, setSavingLogo] = useState(false);
-    const logoForm = useForm({ logo: '' });
+    const details = useForm({
+        name: '',
+        tournament_type: '1',
+        date_start: '',
+        date_end: '',
+        logo: '',
+    });
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
+    const [games, setGames] = useState<Game[]>([]);
+    const [rosters, setRosters] = useState<Roster[]>([]);
+    const [stats, setStats] = useState<TournamentStats | null>(null);
+    const [tab, setTab] = useState<'tournament' | 'rosters' | 'stats'>('tournament');
     const [saving, setSaving] = useState(false);
+    const [savingGame, setSavingGame] = useState(false);
+    const [gameStartOverride, setGameStartOverride] = useState<string | null>(
+        null,
+    );
     const add = useForm({ team_id: '' });
+    const gameForm = useForm({
+        team_a_id: '',
+        team_b_id: '',
+        start_time: '',
+    });
+
+    useEffect(() => {
+        if (!logo) {
+            setLogoPreview(null);
+
+            return;
+        }
+
+        const preview = URL.createObjectURL(logo);
+        setLogoPreview(preview);
+
+        return () => URL.revokeObjectURL(preview);
+    }, [logo]);
 
     function loadTournament() {
         return api<{
@@ -88,16 +207,36 @@ export default function TournamentShow({
             teams: SignedUpTeam[];
             canEdit: boolean;
             canAddTeams: boolean;
+            canAddGames: boolean;
             availableTeams: AvailableTeam[];
+            games: Game[];
+            rosters: Roster[];
         }>(`/api/tournaments/${tournamentId}`).then((data) => {
             setTournament(data.tournament);
             setTeams(data.teams);
             setCanEdit(data.canEdit);
             setCanAddTeams(data.canAddTeams);
+            setCanAddGames(data.canAddGames);
             setAvailableTeams(data.availableTeams);
+            setGames(data.games);
+            setRosters(data.rosters);
             add.setData('team_id', '');
         });
     }
+
+    const gameStartValue =
+        gameStartOverride ??
+        (tournament ? defaultGameStart(tournament.date_start) : '');
+
+    useEffect(() => {
+        if (tab !== 'stats') {
+            return;
+        }
+
+        api<TournamentStats>(`/api/tournaments/${tournamentId}/stats`).then(
+            setStats,
+        );
+    }, [tab, tournamentId]);
 
     useEffect(() => {
         loadTournament();
@@ -139,33 +278,102 @@ export default function TournamentShow({
         }
     }
 
-    async function uploadLogo(event: FormEvent) {
+    function sortGames(list: Game[]): Game[] {
+        return [...list].sort((left, right) =>
+            left.start_time.localeCompare(right.start_time),
+        );
+    }
+
+    async function createGame(event: FormEvent) {
         event.preventDefault();
-        if (!logo) {
+        gameForm.clearErrors();
+        setSavingGame(true);
+
+        try {
+            const created = await api<Game>(
+                `/api/tournaments/${tournamentId}/games`,
+                {
+                    method: 'POST',
+                    body: {
+                        ...gameForm.data,
+                        start_time: gameStartValue,
+                    },
+                },
+            );
+            setGames((current) => sortGames([...current, created]));
+            gameForm.setData({
+                team_a_id: '',
+                team_b_id: '',
+                start_time: '',
+            });
+            setGameStartOverride(null);
+        } catch (error) {
+            if (error instanceof ApiError) {
+                for (const [field, message] of Object.entries(error.errors)) {
+                    gameForm.setError(field as 'team_a_id', message);
+                }
+            }
+        } finally {
+            setSavingGame(false);
+        }
+    }
+
+    function startEdit() {
+        if (!tournament) {
             return;
         }
 
-        logoForm.clearErrors();
-        setSavingLogo(true);
+        details.setData({
+            name: tournament.name,
+            tournament_type: String(tournament.tournament_type),
+            date_start: tournament.date_start,
+            date_end: tournament.date_end,
+            logo: '',
+        });
+        details.clearErrors();
+        setLogo(null);
+        setLogoKey((key) => key + 1);
+        setEditing(true);
+    }
+
+    function cancelEdit() {
+        details.clearErrors();
+        setLogo(null);
+        setLogoKey((key) => key + 1);
+        setEditing(false);
+    }
+
+    async function saveTournament(event: FormEvent) {
+        event.preventDefault();
+        details.clearErrors();
+        setSavingDetails(true);
 
         try {
             const body = new FormData();
-            body.append('logo', logo);
-            const updated = await api<{ logo: string | null }>(
-                `/api/tournaments/${tournamentId}/logo`,
-                { method: 'POST', body },
-            );
-            setTournament((current) =>
-                current ? { ...current, logo: updated.logo } : current,
-            );
+            body.append('name', details.data.name);
+            body.append('tournament_type', details.data.tournament_type);
+            body.append('date_start', details.data.date_start);
+            body.append('date_end', details.data.date_end);
+            if (logo) {
+                body.append('logo', logo);
+            }
+
+            await api(`/api/tournaments/${tournamentId}`, {
+                method: 'PATCH',
+                body,
+            });
             setLogo(null);
             setLogoKey((key) => key + 1);
+            await loadTournament();
+            setEditing(false);
         } catch (error) {
             if (error instanceof ApiError) {
-                logoForm.setError('logo', error.errors.logo ?? '');
+                for (const [field, message] of Object.entries(error.errors)) {
+                    details.setError(field as 'name', message);
+                }
             }
         } finally {
-            setSavingLogo(false);
+            setSavingDetails(false);
         }
     }
 
@@ -185,83 +393,391 @@ export default function TournamentShow({
                         All tournaments
                     </Link>
                     {tournament && (
+                        <>
+                    <h1 className="mt-2 text-4xl font-semibold tracking-tight">
+                        {tournament.name}
+                    </h1>
+                    <div className="mt-8 flex gap-2" role="tablist">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'tournament'}
+                            onClick={() => setTab('tournament')}
+                            className={
+                                tab === 'tournament'
+                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                    : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                            }
+                        >
+                            Tournament
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'rosters'}
+                            onClick={() => setTab('rosters')}
+                            className={
+                                tab === 'rosters'
+                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                    : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                            }
+                        >
+                            Rosters
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'stats'}
+                            onClick={() => setTab('stats')}
+                            className={
+                                tab === 'stats'
+                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                    : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                            }
+                        >
+                            Stats
+                        </button>
+                    </div>
+                    {tab === 'rosters' ? (
+                        <Rosters
+                            tournamentId={tournamentId}
+                            rosters={rosters}
+                            onChanged={setRosters}
+                        />
+                    ) : tab === 'stats' ? (
+                        <Stats stats={stats} />
+                    ) : (
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
-                            <div className="flex items-start gap-4 px-6 pt-6">
-                                {tournament.logo && (
-                                    <img
-                                        src={tournament.logo}
-                                        alt=""
-                                        className="h-16 w-16 rounded-2xl object-cover"
-                                    />
-                                )}
-                                <div>
-                                    <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
-                                        {tournamentTypeLabel(
-                                            tournament.tournament_type,
-                                        )}
-                                    </p>
-                                    <h1 className="mt-2 text-4xl font-semibold tracking-tight">
-                                        {tournament.name}
-                                    </h1>
-                                </div>
-                            </div>
-                            {canEdit && (
-                                <form
-                                    onSubmit={uploadLogo}
-                                    className="mt-6 max-w-md px-6"
-                                >
-                                    <label className="text-sm text-[var(--tl-faded)]">
-                                        Logo
-                                    </label>
-                                    <input
-                                        key={logoKey}
-                                        type="file"
-                                        accept="image/jpeg,image/png,image/webp,image/gif"
-                                        aria-label="Tournament logo"
-                                        onChange={(event) =>
-                                            setLogo(
-                                                event.target.files?.[0] ?? null,
-                                            )
-                                        }
-                                        className={`${fileClass} mt-1`}
-                                    />
-                                    <InputError
-                                        message={logoForm.errors.logo}
-                                        className="mt-2"
-                                    />
+                            <div className="flex items-center justify-between gap-3 px-6 pt-6">
+                                <h2 className="text-lg font-semibold">
+                                    Tournament details
+                                </h2>
+                                {canEdit && !editing && (
                                     <button
-                                        type="submit"
-                                        disabled={savingLogo || logo === null}
-                                        className="mt-3 h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                        type="button"
+                                        onClick={startEdit}
+                                        className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
                                     >
-                                        Upload logo
+                                        Edit
                                     </button>
+                                )}
+                            </div>
+                            {editing ? (
+                                <form id="tournament-details" onSubmit={saveTournament}>
+                                    <div className="mt-4 grid gap-4 px-6">
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Logo
+                                            </label>
+                                            {(logoPreview || tournament.logo) && (
+                                                <img
+                                                    src={
+                                                        logoPreview ??
+                                                        tournament.logo ??
+                                                        ''
+                                                    }
+                                                    alt=""
+                                                    className="mt-2 size-40 rounded-2xl object-contain"
+                                                />
+                                            )}
+                                            <input
+                                                key={logoKey}
+                                                type="file"
+                                                accept="image/jpeg,image/png,image/webp,image/gif"
+                                                aria-label="Tournament logo"
+                                                onChange={(event) =>
+                                                    setLogo(
+                                                        event.target.files?.[0] ??
+                                                            null,
+                                                    )
+                                                }
+                                                className={`${fileClass} mt-2`}
+                                            />
+                                            <InputError
+                                                message={details.errors.logo}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Name
+                                            </label>
+                                            <input
+                                                value={details.data.name}
+                                                onChange={(event) =>
+                                                    details.setData(
+                                                        'name',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                aria-label="Tournament name"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                                minLength={5}
+                                                maxLength={255}
+                                            />
+                                            <InputError
+                                                message={details.errors.name}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Type
+                                            </label>
+                                            <select
+                                                value={details.data.tournament_type}
+                                                onChange={(event) =>
+                                                    details.setData(
+                                                        'tournament_type',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                aria-label="Tournament type"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                            >
+                                                {tournamentTypeOptions.map(
+                                                    (option) => (
+                                                        <option
+                                                            key={option.value}
+                                                            value={option.value}
+                                                        >
+                                                            {option.label}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                            <InputError
+                                                message={
+                                                    details.errors.tournament_type
+                                                }
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Starts
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={details.data.date_start}
+                                                onChange={(event) =>
+                                                    details.setData(
+                                                        'date_start',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                aria-label="Start date"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={details.errors.date_start}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Ends
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={details.data.date_end}
+                                                onChange={(event) =>
+                                                    details.setData(
+                                                        'date_end',
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                aria-label="End date"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={details.errors.date_end}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                    </div>
                                 </form>
+                            ) : (
+                                <div className="mt-6 flex items-start gap-6 px-6">
+                                    <dl className="grid min-w-0 flex-1 gap-6">
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Name
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {tournament.name}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Type
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {tournamentTypeLabel(
+                                                    tournament.tournament_type,
+                                                )}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Starts
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {formatDate(
+                                                    tournament.date_start,
+                                                )}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Ends
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {formatDate(tournament.date_end)}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                    {tournament.logo && (
+                                        <img
+                                            src={tournament.logo}
+                                            alt=""
+                                            className="size-28 shrink-0 rounded-2xl object-contain sm:size-40"
+                                        />
+                                    )}
+                                </div>
                             )}
-                            <dl className="mt-6 grid gap-6 px-6">
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Starts
-                                    </dt>
-                                    <dd className="mt-1 text-lg">
-                                        {formatDate(tournament.date_start)}
-                                    </dd>
-                                </div>
-                                <div>
-                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                        Ends
-                                    </dt>
-                                    <dd className="mt-1 text-lg">
-                                        {formatDate(tournament.date_end)}
-                                    </dd>
-                                </div>
-                            </dl>
-                            <div className="mt-8 px-6 pb-6">
+                            <div className="mt-8 px-6">
+                                <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
+                                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                                        Games
+                                    </h2>
+                                    {canAddGames && (
+                                        <form
+                                            onSubmit={createGame}
+                                            className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_13rem_auto] xl:items-start"
+                                        >
+                                            <TeamChoice
+                                                label="First team"
+                                                value={gameForm.data.team_a_id}
+                                                teams={teams}
+                                                excludeId={gameForm.data.team_b_id}
+                                                error={gameForm.errors.team_a_id}
+                                                onChange={(value) =>
+                                                    gameForm.setData({
+                                                        ...gameForm.data,
+                                                        team_a_id: value,
+                                                        team_b_id:
+                                                            gameForm.data
+                                                                .team_b_id ===
+                                                            value
+                                                                ? ''
+                                                                : gameForm.data
+                                                                      .team_b_id,
+                                                    })
+                                                }
+                                            />
+                                            <TeamChoice
+                                                label="Second team"
+                                                value={gameForm.data.team_b_id}
+                                                teams={teams}
+                                                excludeId={gameForm.data.team_a_id}
+                                                error={gameForm.errors.team_b_id}
+                                                onChange={(value) =>
+                                                    gameForm.setData({
+                                                        ...gameForm.data,
+                                                        team_b_id: value,
+                                                        team_a_id:
+                                                            gameForm.data
+                                                                .team_a_id ===
+                                                            value
+                                                                ? ''
+                                                                : gameForm.data
+                                                                      .team_a_id,
+                                                    })
+                                                }
+                                            />
+                                            <div>
+                                                <input
+                                                    type="datetime-local"
+                                                    value={gameStartValue}
+                                                    onChange={(event) =>
+                                                        setGameStartOverride(
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                    aria-label="Date and time"
+                                                    className={`${selectClass} w-full`}
+                                                    required
+                                                />
+                                                <InputError
+                                                    message={
+                                                        gameForm.errors.start_time
+                                                    }
+                                                    className="mt-2"
+                                                />
+                                            </div>
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    savingGame || teams.length < 2
+                                                }
+                                                className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                            >
+                                                {savingGame && <Spinner />}
+                                                Add game
+                                            </button>
+                                        </form>
+                                    )}
+                                    {games.length === 0 ? (
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            No games have been added yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                                            {games.map((game) => (
+                                                <GameTile
+                                                    key={game.id}
+                                                    game={game}
+                                                    teams={teams}
+                                                    tournamentId={tournamentId}
+                                                    canEdit={canEdit}
+                                                    onSaved={(saved) =>
+                                                        setGames((current) =>
+                                                            sortGames(
+                                                                current.map(
+                                                                    (item) =>
+                                                                        item.id ===
+                                                                        saved.id
+                                                                            ? saved
+                                                                            : item,
+                                                                ),
+                                                            ),
+                                                        )
+                                                    }
+                                                    onRemoved={() =>
+                                                        setGames((current) =>
+                                                            current.filter(
+                                                                (item) =>
+                                                                    item.id !==
+                                                                    game.id,
+                                                            ),
+                                                        )
+                                                    }
+                                                />
+                                            ))}
+                                        </ul>
+                                    )}
+                                </section>
+                            </div>
+                            <div className="mt-4 px-6 pb-6">
                                 <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
                                     <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                         Signed up teams
                                     </h2>
-                                    {canAddTeams && (
+                                    {editing && canAddTeams && (
                                         <form
                                             onSubmit={addTeam}
                                             className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
@@ -276,7 +792,7 @@ export default function TournamentShow({
                                                         )
                                                     }
                                                     aria-label="Team"
-                                                    className={`${fieldClass} w-full`}
+                                                    className={`${selectClass} w-full`}
                                                     disabled={
                                                         availableTeams.length === 0
                                                     }
@@ -353,10 +869,610 @@ export default function TournamentShow({
                                     )}
                                 </section>
                             </div>
+                            {editing && (
+                                <div className="flex gap-2 border-t border-white/10 px-6 py-4">
+                                    <button
+                                        type="submit"
+                                        form="tournament-details"
+                                        disabled={savingDetails}
+                                        className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                    >
+                                        {savingDetails && <Spinner />}
+                                        Save
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={cancelEdit}
+                                        disabled={savingDetails}
+                                        className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            )}
                         </section>
+                    )}
+                        </>
                     )}
                 </main>
             </div>
         </>
     );
 }
+
+function Stats({ stats }: { stats: TournamentStats | null }) {
+    const scorers = stats?.players.filter((player) => player.goals > 0) ?? null;
+    const yellow = (stats?.players.filter((player) => player.yellow_cards > 0) ?? [])
+        .slice()
+        .sort((left, right) => right.yellow_cards - left.yellow_cards || left.name.localeCompare(right.name));
+    const red = (stats?.players.filter((player) => player.red_cards > 0) ?? [])
+        .slice()
+        .sort((left, right) => right.red_cards - left.red_cards || left.name.localeCompare(right.name));
+    const blue = (stats?.players.filter((player) => player.blue_cards > 0) ?? [])
+        .slice()
+        .sort((left, right) => right.blue_cards - left.blue_cards || left.name.localeCompare(right.name));
+
+    return (
+        <div className="mt-6 grid gap-4">
+            <PlayerStatList
+                title="Scorers"
+                players={scorers}
+                empty="No goals have been recorded yet."
+                count={(player) => player.goals}
+                label={(count) => (count === 1 ? 'goal' : 'goals')}
+            />
+            <div className="grid gap-4 lg:grid-cols-3">
+                <PlayerStatList
+                    title="Yellow cards"
+                    players={stats === null ? null : yellow}
+                    empty="No yellow cards have been recorded yet."
+                    count={(player) => player.yellow_cards}
+                    label={(count) => (count === 1 ? 'card' : 'cards')}
+                />
+                <PlayerStatList
+                    title="Red cards"
+                    players={stats === null ? null : red}
+                    empty="No red cards have been recorded yet."
+                    count={(player) => player.red_cards}
+                    label={(count) => (count === 1 ? 'card' : 'cards')}
+                />
+                <PlayerStatList
+                    title="Blue cards"
+                    players={stats === null ? null : blue}
+                    empty="No blue cards have been recorded yet."
+                    count={(player) => player.blue_cards}
+                    label={(count) => (count === 1 ? 'card' : 'cards')}
+                />
+            </div>
+            <TeamStats teams={stats?.teams ?? null} />
+        </div>
+    );
+}
+
+function PlayerStatList({
+    title,
+    players,
+    empty,
+    count,
+    label,
+}: {
+    title: string;
+    players: StatPlayer[] | null;
+    empty: string;
+    count: (player: StatPlayer) => number;
+    label: (count: number) => string;
+}) {
+    return (
+        <section className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                {title}
+            </h2>
+            {players === null ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    Loading stats.
+                </p>
+            ) : players.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">{empty}</p>
+            ) : (
+                <ul className="mt-4 divide-y divide-white/10">
+                    {players.map((player) => {
+                        const total = count(player);
+
+                        return (
+                            <li
+                                key={player.id}
+                                className="flex items-center justify-between gap-3 py-3"
+                            >
+                                <span className="flex min-w-0 items-center gap-3">
+                                    <ClubLogo
+                                        logo={player.club_logo}
+                                        name={player.name}
+                                    />
+                                    <span className="truncate">{player.name}</span>
+                                </span>
+                                <span className="shrink-0 text-sm text-[var(--tl-faded)]">
+                                    {total} {label(total)}
+                                </span>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function TeamStats({ teams }: { teams: StatTeam[] | null }) {
+    return (
+        <section className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                Teams
+            </h2>
+            {teams === null ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    Loading stats.
+                </p>
+            ) : teams.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    No teams are signed up yet.
+                </p>
+            ) : (
+                <ul className="mt-4 divide-y divide-white/10">
+                    <li className="flex items-center justify-between gap-3 py-2 text-xs tracking-wide text-[var(--tl-dark)] uppercase">
+                        <span>Team</span>
+                        <span className="flex shrink-0 gap-6">
+                            <span className="w-16 text-right">Scored</span>
+                            <span className="w-16 text-right">Conceded</span>
+                        </span>
+                    </li>
+                    {teams.map((team) => (
+                        <li
+                            key={team.id}
+                            className="flex items-center justify-between gap-3 py-3"
+                        >
+                            <span className="flex min-w-0 items-center gap-3">
+                                <ClubLogo logo={team.club_logo} name={team.name} />
+                                <span className="truncate">{team.name}</span>
+                            </span>
+                            <span className="flex shrink-0 gap-6 text-sm text-[var(--tl-faded)]">
+                                <span className="w-16 text-right">{team.scored}</span>
+                                <span className="w-16 text-right">
+                                    {team.conceded}
+                                </span>
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function ClubLogo({
+    logo,
+    name,
+}: {
+    logo: string | null;
+    name: string;
+}) {
+    if (!logo) {
+        return (
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-sm font-semibold">
+                {name.slice(0, 1)}
+            </span>
+        );
+    }
+
+    return (
+        <span className="grid size-10 max-h-10 min-h-10 max-w-10 min-w-10 shrink-0 place-items-center overflow-hidden rounded-xl">
+            <img
+                src={logo}
+                alt=""
+                className="h-full max-h-full w-full max-w-full object-contain"
+            />
+        </span>
+    );
+}
+
+function Rosters({
+    tournamentId,
+    rosters,
+    onChanged,
+}: {
+    tournamentId: number;
+    rosters: Roster[];
+    onChanged: (rosters: Roster[]) => void;
+}) {
+    if (rosters.length === 0) {
+        return (
+            <p className="mt-6 text-sm text-[var(--tl-faded)]">
+                No teams have signed up yet.
+            </p>
+        );
+    }
+
+    return (
+        <div className="mt-6">
+            <p className="text-sm text-[var(--tl-faded)]">
+                A player can only be on one roster for this tournament.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {rosters.map((roster) => (
+                    <RosterCard
+                        key={roster.team_id}
+                        tournamentId={tournamentId}
+                        roster={roster}
+                        onChanged={onChanged}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function RosterCard({
+    tournamentId,
+    roster,
+    onChanged,
+}: {
+    tournamentId: number;
+    roster: Roster;
+    onChanged: (rosters: Roster[]) => void;
+}) {
+    const [saving, setSaving] = useState(false);
+    const form = useForm({ user_id: '' });
+
+    async function addPlayer(event: FormEvent) {
+        event.preventDefault();
+        form.clearErrors();
+        setSaving(true);
+
+        try {
+            const updated = await api<Roster[]>(
+                `/api/tournaments/${tournamentId}/teams/${roster.team_id}/roster`,
+                { method: 'POST', body: form.data },
+            );
+            onChanged(updated);
+            form.setData('user_id', '');
+        } catch (error) {
+            if (error instanceof ApiError) {
+                for (const [field, message] of Object.entries(error.errors)) {
+                    form.setError(field as 'user_id', message);
+                }
+            }
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function removePlayer(userId: number) {
+        const updated = await api<Roster[]>(
+            `/api/tournaments/${tournamentId}/teams/${roster.team_id}/roster/${userId}`,
+            { method: 'DELETE' },
+        );
+        onChanged(updated);
+    }
+
+    return (
+        <section className="flex max-h-[600px] flex-col overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+            <div className="shrink-0">
+            <div className="flex items-center gap-3">
+                {roster.club_logo && (
+                    <span className="grid size-10 max-h-10 min-h-10 max-w-10 min-w-10 shrink-0 place-items-center overflow-hidden rounded-xl">
+                        <img
+                            src={roster.club_logo}
+                            alt=""
+                            className="h-full max-h-full w-full max-w-full object-contain"
+                        />
+                    </span>
+                )}
+                <div className="min-w-0">
+                    <h2 className="text-lg font-semibold">{roster.team_name}</h2>
+                </div>
+            </div>
+            {roster.canManage && (
+                <form onSubmit={addPlayer} className="mt-4 grid gap-3">
+                    <div className="min-w-0">
+                        <select
+                            value={form.data.user_id}
+                            onChange={(event) =>
+                                form.setData('user_id', event.target.value)
+                            }
+                            aria-label={`Player for ${roster.team_name}`}
+                            className={`${selectClass} w-full`}
+                            disabled={roster.available.length === 0}
+                            required
+                        >
+                            <option value="">
+                                {roster.available.length === 0
+                                    ? 'No players left to add'
+                                    : 'Please select'}
+                            </option>
+                            {roster.available.map((player) => (
+                                <option key={player.id} value={player.id}>
+                                    {player.name}
+                                </option>
+                            ))}
+                        </select>
+                        <InputError
+                            message={form.errors.user_id}
+                            className="mt-2"
+                        />
+                    </div>
+                    <button
+                        type="submit"
+                        disabled={saving || form.data.user_id === ''}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                    >
+                        {saving && <Spinner />}
+                        Add player
+                    </button>
+                </form>
+            )}
+            </div>
+            {roster.players.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    No players on this roster yet.
+                </p>
+            ) : (
+                <ul className="mt-4 min-h-0 flex-1 divide-y divide-white/10 overflow-y-auto pr-3">
+                    {roster.players.map((player) => (
+                        <li
+                            key={player.id}
+                            className="flex items-center justify-between gap-3 py-3 text-sm"
+                        >
+                            <span>{player.name}</span>
+                            {roster.canManage && (
+                                <button
+                                    type="button"
+                                    onClick={() => removePlayer(player.id)}
+                                    aria-label={`Remove ${player.name}`}
+                                    className="text-red-200"
+                                >
+                                    Remove
+                                </button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function ClubMark({
+    logo,
+    name,
+}: {
+    logo: string | null;
+    name: string;
+}) {
+    if (logo) {
+        return (
+            <img
+                src={logo}
+                alt=""
+                className="size-16 rounded-2xl object-contain"
+            />
+        );
+    }
+
+    return (
+        <div className="grid size-16 place-items-center rounded-2xl bg-white/10 text-lg font-semibold">
+            {name.slice(0, 1)}
+        </div>
+    );
+}
+
+function scoreText(score: number | null): string {
+    return score === null ? '–' : String(score);
+}
+
+function GameTile({
+    game,
+    teams,
+    tournamentId,
+    canEdit,
+    onSaved,
+    onRemoved,
+}: {
+    game: Game;
+    teams: SignedUpTeam[];
+    tournamentId: number;
+    canEdit: boolean;
+    onSaved: (game: Game) => void;
+    onRemoved: () => void;
+}) {
+    const [editingGame, setEditingGame] = useState(false);
+    const [savingGame, setSavingGame] = useState(false);
+    const form = useForm({
+        team_a_id: String(game.team_a.id),
+        team_b_id: String(game.team_b.id),
+        start_time: game.start_time,
+    });
+    const [date, time] = game.start_time.split('T');
+
+    async function save(event: FormEvent) {
+        event.preventDefault();
+        form.clearErrors();
+        setSavingGame(true);
+
+        try {
+            const saved = await api<Game>(
+                `/api/tournaments/${tournamentId}/games/${game.id}`,
+                { method: 'PATCH', body: form.data },
+            );
+            onSaved(saved);
+            setEditingGame(false);
+        } catch (error) {
+            if (error instanceof ApiError) {
+                for (const [field, message] of Object.entries(error.errors)) {
+                    form.setError(field as 'team_a_id', message);
+                }
+            }
+        } finally {
+            setSavingGame(false);
+        }
+    }
+
+    async function remove() {
+        await api(`/api/tournaments/${tournamentId}/games/${game.id}`, {
+            method: 'DELETE',
+        });
+        onRemoved();
+    }
+
+    return (
+        <li className="overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-highlight)]">
+            {editingGame ? (
+                <form onSubmit={save} className="grid gap-3 p-5">
+                    <TeamChoice
+                        label="First team"
+                        value={form.data.team_a_id}
+                        teams={teams}
+                        error={form.errors.team_a_id}
+                        onChange={(value) => form.setData('team_a_id', value)}
+                    />
+                    <TeamChoice
+                        label="Second team"
+                        value={form.data.team_b_id}
+                        teams={teams}
+                        error={form.errors.team_b_id}
+                        onChange={(value) => form.setData('team_b_id', value)}
+                    />
+                    <input
+                        type="datetime-local"
+                        value={form.data.start_time}
+                        onChange={(event) =>
+                            form.setData('start_time', event.target.value)
+                        }
+                        aria-label="Date and time"
+                        className={`${selectClass} w-full`}
+                        required
+                    />
+                    <InputError message={form.errors.start_time} />
+                    <div className="flex gap-2">
+                        <button
+                            type="submit"
+                            disabled={savingGame}
+                            className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold"
+                        >
+                            {savingGame && <Spinner />}
+                            Save
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setEditingGame(false)}
+                            className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                </form>
+            ) : (
+                <>
+                    <Link
+                        href={`/tournaments/${tournamentId}/games/${game.id}`}
+                        className="block p-5 hover:bg-white/5"
+                    >
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
+                            <ClubMark
+                                logo={game.team_a.club_logo}
+                                name={game.team_a.club_name ?? game.team_a.name}
+                            />
+                            <p className="text-sm font-medium">
+                                {game.team_a.name}
+                            </p>
+                        </div>
+                        <p className="shrink-0 text-3xl font-semibold tracking-tight">
+                            {scoreText(game.team_a_score)}
+                            <span className="mx-2 text-[var(--tl-dark)]">–</span>
+                            {scoreText(game.team_b_score)}
+                        </p>
+                        <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
+                            <ClubMark
+                                logo={game.team_b.club_logo}
+                                name={game.team_b.club_name ?? game.team_b.name}
+                            />
+                            <p className="text-sm font-medium">
+                                {game.team_b.name}
+                            </p>
+                        </div>
+                    </div>
+                    <p className="mt-4 text-center text-sm text-[var(--tl-faded)]">
+                        {formatDate(date)}
+                        <span className="mx-2 text-[var(--tl-dark)]">·</span>
+                        {time}
+                        {game.finished && (
+                            <span className="mx-2 text-[var(--tl-dark)]">·</span>
+                        )}
+                        {game.finished && 'Finished'}
+                    </p>
+                    </Link>
+                    {canEdit && (
+                        <div className="flex justify-center gap-2 px-5 pb-5">
+                            <button
+                                type="button"
+                                onClick={() => setEditingGame(true)}
+                                className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                            >
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={remove}
+                                className="h-9 rounded-full border border-red-300/40 px-4 text-sm text-red-200"
+                            >
+                                Remove
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
+        </li>
+    );
+}
+
+function TeamChoice({
+    label,
+    value,
+    teams,
+    excludeId = '',
+    error,
+    onChange,
+}: {
+    label: string;
+    value: string;
+    teams: SignedUpTeam[];
+    excludeId?: string;
+    error?: string;
+    onChange: (value: string) => void;
+}) {
+    const choices = teams.filter((team) => String(team.id) !== excludeId);
+
+    return (
+        <div>
+            <select
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                aria-label={label}
+                className={`${selectClass} w-full`}
+                required
+                disabled={choices.length === 0}
+            >
+                <option value="">
+                    {choices.length === 0 ? 'No signed up teams' : label}
+                </option>
+                {choices.map((team) => (
+                    <option key={team.id} value={team.id}>
+                        {team.name}
+                        {team.club_name ? ` (${team.club_name})` : ''}
+                    </option>
+                ))}
+            </select>
+            <InputError message={error} className="mt-2" />
+        </div>
+    );
+}
+

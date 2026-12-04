@@ -38,7 +38,7 @@ export default function Dashboard() {
                         still to come.
                     </p>
 
-                    <Board summary heading="weekend" className="mt-10" />
+                    <Board summary logos roster className="mt-10" />
                 </main>
             </div>
         </>
