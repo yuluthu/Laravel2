@@ -29,33 +29,41 @@ class BoardController extends Controller
      *     event_id: int|null,
      *     event: string,
      *     polled_at: string,
-     *     source: string,
      *     teams: array<int, array{id: int, name: string, logo: string|null}>,
      *     fixtures: array<int, array{
+     *         game_id: int,
+     *         event_id: int,
      *         group: string,
      *         team_a_id: int,
      *         team_b_id: int,
-     *         team_a_score: int|null,
-     *         team_b_score: int|null,
-     *         flag_catch_team_id?: int|null,
+     *         team_a_score: int,
+     *         team_b_score: int,
+     *         flag_catch_team_id: int|null,
      *         when: string,
-     *         live: bool
+     *         live: bool,
+     *         clock: array{elapsed: int, running: bool}|null
      *     }>
      * }
      */
     public function payload(bool $roster = false, ?int $userId = null): array
     {
+        $empty = [
+            'event_id' => null,
+            'event' => '',
+            'polled_at' => now()->toIso8601String(),
+            'teams' => [],
+            'fixtures' => [],
+        ];
+
         try {
             $teams = Team::leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
                 ->select('teams.id', 'teams.name', 'clubs.logo')
                 ->orderBy('teams.name')
                 ->get();
-            $latest = Event::orderByDesc('date_start')
-                ->orderByDesc('id')
-                ->first(['id', 'name']);
+            $latest = Event::whereDate('date_start', '<=', today())->orderByDesc('date_start')->orderByDesc('id')->first(['id','name']) ?? Event::orderBy('date_start')->first(['id','name']);
 
             if ($latest === null || $teams->isEmpty()) {
-                return $this->sample();
+                return $empty;
             }
 
             $games = Game::select('games.*')
@@ -81,17 +89,12 @@ class BoardController extends Controller
                 $games = $games->get();
             }
 
-            if (! $roster && $games->isEmpty() && ! Game::where('event_id', (string) $latest->id)->exists()) {
-                return $this->sample();
-            }
-
             $goals = GameScores::forGames($games->pluck('id'));
 
             return [
                     'event_id' => (int) $latest->id,
                     'event' => $latest->name,
                     'polled_at' => now()->toIso8601String(),
-                    'source' => 'database',
                     'teams' => $teams->map(fn ($team) => [
                         'id' => (int) $team->id,
                         'name' => $team->name,
@@ -115,87 +118,11 @@ class BoardController extends Controller
                         ];
                     })->values()->all(),
                 ];
-        } catch (Throwable) {
-            // The landing board still polls when the database is unreachable.
+        } catch (Throwable $e) {
+            // The home page still renders, with an empty board, when the database is unreachable.
+            report($e);
         }
 
-        return $this->sample();
-    }
-
-    /**
-     * @return array{
-     *     event_id: int|null,
-     *     event: string,
-     *     polled_at: string,
-     *     source: string,
-     *     teams: array<int, array{id: int, name: string, logo: string|null}>,
-     *     fixtures: array<int, array{
-     *         group: string,
-     *         team_a_id: int,
-     *         team_b_id: int,
-     *         team_a_score: int|null,
-     *         team_b_score: int|null,
-     *         flag_catch_team_id?: int|null,
-     *         when: string,
-     *         live: bool
-     *     }>
-     * }
-     */
-    private function sample(): array
-    {
-        return [
-            'event_id' => null,
-            'event' => 'Harbour Cup',
-            'polled_at' => now()->toIso8601String(),
-            'source' => 'sample',
-            'teams' => [
-                ['id' => 1, 'name' => 'Riverside', 'logo' => null],
-                ['id' => 2, 'name' => 'Harbour', 'logo' => null],
-                ['id' => 3, 'name' => 'North End', 'logo' => null],
-                ['id' => 4, 'name' => 'Kingsway', 'logo' => null],
-                ['id' => 5, 'name' => 'Milltown', 'logo' => null],
-                ['id' => 6, 'name' => 'Oakfield', 'logo' => null],
-                ['id' => 7, 'name' => 'Westgate', 'logo' => null],
-                ['id' => 8, 'name' => 'Priory', 'logo' => null],
-            ],
-            'fixtures' => [
-                [
-                    'group' => 'Group A',
-                    'team_a_id' => 1,
-                    'team_b_id' => 2,
-                    'team_a_score' => 2,
-                    'team_b_score' => 1,
-                    'when' => 'Full time',
-                    'live' => false,
-                ],
-                [
-                    'group' => 'Group A',
-                    'team_a_id' => 3,
-                    'team_b_id' => 4,
-                    'team_a_score' => 0,
-                    'team_b_score' => 0,
-                    'when' => 'Sat · 14:00',
-                    'live' => true,
-                ],
-                [
-                    'group' => 'Group B',
-                    'team_a_id' => 5,
-                    'team_b_id' => 6,
-                    'team_a_score' => null,
-                    'team_b_score' => null,
-                    'when' => 'Sat · 16:30',
-                    'live' => false,
-                ],
-                [
-                    'group' => 'Group B',
-                    'team_a_id' => 7,
-                    'team_b_id' => 8,
-                    'team_a_score' => null,
-                    'team_b_score' => null,
-                    'when' => 'Sun · 11:00',
-                    'live' => false,
-                ],
-            ],
-        ];
+        return $empty;
     }
 }

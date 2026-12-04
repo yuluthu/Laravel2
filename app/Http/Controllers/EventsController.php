@@ -167,7 +167,7 @@ class EventsController extends Controller
         $gameEvents = GameEvent::join('games', 'games.id', '=', 'game_events.game_id')
             ->where('games.event_id', (string) $event)
             ->where('game_events.reverted', 0)
-            ->whereIn('game_events.type_id', [1, 2, 3, 6])
+            ->whereIn('game_events.type_id', [GameEvent::GOAL, GameEvent::YELLOW_CARD, GameEvent::RED_CARD, GameEvent::BLUE_CARD])
             ->get([
                 'game_events.player_id',
                 'game_events.type_id',
@@ -194,13 +194,13 @@ class EventsController extends Controller
                 ];
             }
 
-            if ($typeId === 1) {
+            if ($typeId === GameEvent::GOAL) {
                 $players[$playerId]['goals']++;
-            } elseif ($typeId === 3) {
+            } elseif ($typeId === GameEvent::RED_CARD) {
                 $players[$playerId]['red_cards']++;
-            } elseif ($typeId === 2) {
+            } elseif ($typeId === GameEvent::YELLOW_CARD) {
                 $players[$playerId]['yellow_cards']++;
-            } elseif ($typeId === 6) {
+            } elseif ($typeId === GameEvent::BLUE_CARD) {
                 $players[$playerId]['blue_cards']++;
             }
         }
@@ -590,7 +590,7 @@ class EventsController extends Controller
     private function activeFlagCatch(int $game): ?object
     {
         return GameEvent::where('game_id', $game)
-            ->where('type_id', GameScores::FLAG_CATCH)
+            ->where('type_id', GameEvent::FLAG_CATCH)
             ->where('reverted', 0)
             ->orderBy('id')
             ->first(['id', 'team_id']);
@@ -947,14 +947,14 @@ class EventsController extends Controller
     private function gameEventTypeId(string $type, ?string $card): int
     {
         return match ($type) {
-            'goal' => 1,
+            'goal' => GameEvent::GOAL,
             'card' => match ($card) {
-                'red' => 3,
-                'blue' => 6,
-                default => 2,
+                'red' => GameEvent::RED_CARD,
+                'blue' => GameEvent::BLUE_CARD,
+                default => GameEvent::YELLOW_CARD,
             },
-            'flag_catch' => 5,
-            default => 4,
+            'flag_catch' => GameEvent::FLAG_CATCH,
+            default => GameEvent::TIMEOUT,
         };
     }
 
@@ -964,11 +964,11 @@ class EventsController extends Controller
     private function gameEventKind(int $typeId): array
     {
         return match ($typeId) {
-            1 => ['type' => 'goal', 'card' => null],
-            3 => ['type' => 'card', 'card' => 'red'],
-            4 => ['type' => 'timeout', 'card' => null],
-            5 => ['type' => 'flag_catch', 'card' => null],
-            6 => ['type' => 'card', 'card' => 'blue'],
+            GameEvent::GOAL => ['type' => 'goal', 'card' => null],
+            GameEvent::RED_CARD => ['type' => 'card', 'card' => 'red'],
+            GameEvent::TIMEOUT => ['type' => 'timeout', 'card' => null],
+            GameEvent::FLAG_CATCH => ['type' => 'flag_catch', 'card' => null],
+            GameEvent::BLUE_CARD => ['type' => 'card', 'card' => 'blue'],
             default => ['type' => 'card', 'card' => 'yellow'],
         };
     }

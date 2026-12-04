@@ -8,16 +8,10 @@ use Illuminate\Support\Facades\DB;
 
 class GameScores
 {
-    /** game_events.type_id for a goal. */
-    public const GOAL = 1;
-
-    /** game_events.type_id for a flag catch. */
-    public const FLAG_CATCH = 5;
-
     /** Points awarded per scoring event type. */
     public const POINTS = [
-        self::GOAL => 1,
-        self::FLAG_CATCH => 3,
+        GameEvent::GOAL => 1,
+        GameEvent::FLAG_CATCH => 3,
     ];
 
     /**
@@ -28,7 +22,7 @@ class GameScores
         return GameEvent::query()
             ->select('team_id')
             ->whereColumn('game_events.game_id', 'games.id')
-            ->where('type_id', self::FLAG_CATCH)
+            ->where('type_id', GameEvent::FLAG_CATCH)
             ->where('reverted', 0)
             ->orderBy('id')
             ->limit(1);

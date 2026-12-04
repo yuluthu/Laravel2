@@ -14,27 +14,25 @@ export type BoardTeam = {
 };
 
 export type BoardFixture = {
-    // Missing in sample data, which has no game pages to link to.
-    game_id?: number;
-    event_id?: number;
+    game_id: number;
+    event_id: number;
     group: string;
     team_a_id: number;
     team_b_id: number;
-    team_a_score: number | null;
-    team_b_score: number | null;
-    flag_catch_team_id?: number | null;
+    team_a_score: number;
+    team_b_score: number;
+    flag_catch_team_id: number | null;
     when: string;
     live: boolean;
-    // Null (or missing in sample data) until the game clock has been started.
-    clock?: GameClockState | null;
+    // Null until the game clock has been started.
+    clock: GameClockState | null;
 };
 
 export type BoardData = {
-    // Null for sample data.
+    // Null when there is no event to show.
     event_id: number | null;
     event: string;
     polled_at: string;
-    source: string;
     teams: BoardTeam[];
     fixtures: BoardFixture[];
 };
@@ -58,7 +56,7 @@ export default function Board({
 }: BoardProps) {
     const { board, loadedAt, failed } = useBoardState(initial, roster);
     const connection = useConnection();
-    // Sample data has no event; channel 0 never receives anything.
+    // An empty board has no event; channel 0 never receives anything.
     const liveGames = useLiveGames(board?.event_id ?? 0);
 
     return (
