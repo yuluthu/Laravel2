@@ -11,7 +11,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('match_events', function (Blueprint $table) {
+        Schema::create('game_events', function (Blueprint $table) {
             $table->id();
             $table->integer('player_id')->unsigned()->nullable();
             $table->integer('game_id')->unsigned();
@@ -26,6 +26,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('match_events');
+        Schema::dropIfExists('game_events');
     }
 };

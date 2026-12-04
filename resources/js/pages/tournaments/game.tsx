@@ -1,9 +1,18 @@
 import { Head, Link } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
+import {
+    clockMs,
+    maxClockMs,
+    useGameUpdates,
+    useNow,
+} from '@/components/game-clock';
+import type { GameClockState } from '@/components/game-clock';
 import { Spinner } from '@/components/ui/spinner';
+import { flagMark } from '@/lib/flag-catch';
 import { show as tournamentShow } from '@/routes/tournaments';
 
 const themeStyle = {
@@ -26,6 +35,8 @@ type GameSide = {
 type Game = {
     id: number;
     start_time: string;
+    started: boolean;
+    clock: GameClockState;
     finished: boolean;
     team_a_score: number | null;
     team_b_score: number | null;
@@ -58,129 +69,63 @@ function teamScore(events: GameEvent[], teamId: number): number {
         .reduce((total, event) => total + (eventPoints[event.type] ?? 0), 0);
 }
 
-const minutes = Array.from({ length: 121 }, (_, minute) => minute);
-
 function clock(minute: number, second: number): string {
     return `${minute}:${String(second).padStart(2, '0')}`;
 }
 
-type StopwatchState = {
-    startedAt: number | null;
-    elapsed: number;
-};
-
-const maxStopwatchMs = (minutes.length * 60 - 1) * 1000;
-
-function readStopwatch(key: string): StopwatchState {
-    try {
-        const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-
-        if (
-            stored &&
-            typeof stored.elapsed === 'number' &&
-            (stored.startedAt === null || typeof stored.startedAt === 'number')
-        ) {
-            return stored;
-        }
-    } catch {
-        // Storage can be unavailable or hold bad data; start fresh.
-    }
-
-    return { startedAt: null, elapsed: 0 };
-}
-
-function useStopwatch(gameId: number) {
-    const key = `game-stopwatch-${gameId}`;
-    const [stored, setStored] = useState(() => ({
-        key,
-        value: readStopwatch(key),
-    }));
-    const [now, setNow] = useState(() => Date.now());
-    // Reload when navigating between games without remounting.
-    const state = stored.key === key ? stored.value : readStopwatch(key);
-    const running = state.startedAt !== null;
-
-    function setState(update: (current: StopwatchState) => StopwatchState) {
-        setStored((current) => {
-            const base =
-                current.key === key ? current.value : readStopwatch(key);
-            const value = update(base);
-
-            try {
-                localStorage.setItem(key, JSON.stringify(value));
-            } catch {
-                // Ignore storage failures; the stopwatch still works in memory.
-            }
-
-            return { key, value };
-        });
-    }
-
-    useEffect(() => {
-        if (!running) {
-            return;
-        }
-
-        const timer = window.setInterval(() => setNow(Date.now()), 250);
-
-        return () => window.clearInterval(timer);
-    }, [running]);
-
-    const elapsedMs = Math.min(
-        maxStopwatchMs,
-        state.elapsed + (state.startedAt !== null ? now - state.startedAt : 0),
+/** The game clock, kept on the server so the tournament page and board can show it. */
+function useStopwatch(url: string, onError: (message: string) => void) {
+    const [anchor, setAnchor] = useState({
+        clock: { elapsed: 0, running: false } as GameClockState,
+        since: 0,
+    });
+    // Handlers read the latest clock even from a stale render (e.g. after an await).
+    const latest = useRef(anchor);
+    const now = useNow(anchor.clock.running);
+    const totalSeconds = Math.floor(
+        clockMs(anchor.clock, anchor.since, now) / 1000,
     );
-    const totalSeconds = Math.floor(elapsedMs / 1000);
+
+    function load(clock: GameClockState) {
+        latest.current = { clock, since: Date.now() };
+        setAnchor(latest.current);
+    }
+
+    function save(running: boolean, deltaMs = 0) {
+        const { clock, since } = latest.current;
+        const next = {
+            running,
+            elapsed: Math.max(
+                0,
+                Math.min(maxClockMs, clockMs(clock, since, Date.now()) + deltaMs),
+            ),
+        };
+        load(next);
+        // shortcut: last write wins; rapid clicks could land out of order on a slow link, fine for one scorer per game.
+        api(url, { method: 'PUT', body: next }).catch(() =>
+            onError('The clock could not be saved. Please try again.'),
+        );
+    }
 
     return {
-        running,
+        running: anchor.clock.running,
         minute: Math.floor(totalSeconds / 60),
         second: totalSeconds % 60,
+        load,
         start: () => {
-            const startedAt = Date.now();
-            setNow(startedAt);
-            setState((current) =>
-                current.startedAt !== null
-                    ? current
-                    : { ...current, startedAt },
-            );
+            if (!latest.current.clock.running) {
+                save(true);
+            }
         },
-        pause: () =>
-            setState((current) =>
-                current.startedAt === null
-                    ? current
-                    : {
-                          startedAt: null,
-                          elapsed: Math.min(
-                              maxStopwatchMs,
-                              current.elapsed + Date.now() - current.startedAt,
-                          ),
-                      },
-            ),
+        pause: () => {
+            if (latest.current.clock.running) {
+                save(false);
+            }
+        },
         // Shift the clock forwards or backwards, keeping it within range.
-        adjust: (deltaMs: number) => {
-            const at = Date.now();
-            setNow(at);
-            setState((current) => {
-                const total =
-                    current.elapsed +
-                    (current.startedAt !== null ? at - current.startedAt : 0);
-                const elapsed = Math.max(
-                    0,
-                    Math.min(maxStopwatchMs, total + deltaMs),
-                );
-
-                return {
-                    startedAt: current.startedAt !== null ? at : null,
-                    elapsed,
-                };
-            });
-        },
+        adjust: (deltaMs: number) =>
+            save(latest.current.clock.running, deltaMs),
     };
-}
-
-function byClock(left: GameEvent, right: GameEvent): number {
-    return left.minute - right.minute || left.second - right.second || left.id - right.id;
 }
 
 type Player = {
@@ -245,16 +190,20 @@ export default function TournamentGame({
     tournamentId: number;
     gameId: number;
 }) {
-    const [tournamentName, setTournamentName] = useState('Tournament');
+    const [tournamentName, setTournamentName] = useState('Event');
     const [game, setGame] = useState<Game | null>(null);
     const [events, setEvents] = useState<GameEvent[]>([]);
     const [players, setPlayers] = useState<Player[]>([]);
     const [canEdit, setCanEdit] = useState(false);
+    const [targetScore, setTargetScore] = useState<number | null>(null);
     const [saving, setSaving] = useState<string | null>(null);
     const [eventError, setEventError] = useState<string | null>(null);
     const [playerFor, setPlayerFor] = useState<Record<number, string>>({});
     const [confirmingFlag, setConfirmingFlag] = useState<number | null>(null);
-    const stopwatch = useStopwatch(gameId);
+    const stopwatch = useStopwatch(
+        `/api/events/${tournamentId}/games/${gameId}/clock`,
+        setEventError,
+    );
 
     useEffect(() => {
         if (confirmingFlag === null) {
@@ -270,17 +219,32 @@ export default function TournamentGame({
         return api<{
             tournament: { id: number; name: string };
             game: Game;
+            targetScore: number | null;
             canEdit: boolean;
             events: GameEvent[];
             players: Player[];
-        }>(`/api/tournaments/${tournamentId}/games/${gameId}`).then((data) => {
+        }>(`/api/events/${tournamentId}/games/${gameId}`).then((data) => {
             setTournamentName(data.tournament.name);
             setGame(data.game);
+            stopwatch.load(data.game.clock);
+            setTargetScore(data.targetScore);
             setCanEdit(data.canEdit);
             setEvents(data.events);
             setPlayers(data.players);
+
+            return data;
         });
     }
+
+    // Follow clock changes made on any scorer's screen, including this one's echo.
+    useGameUpdates(tournamentId, (update) => {
+        if (update.game_id === gameId) {
+            stopwatch.load(update.clock);
+            setGame((current) =>
+                current ? { ...current, started: update.started } : current,
+            );
+        }
+    });
 
     useEffect(() => {
         loadGame();
@@ -303,8 +267,8 @@ export default function TournamentGame({
         setSaving(`${teamId}-${type}-${card ?? ''}`);
 
         try {
-            const created = await api<GameEvent>(
-                `/api/tournaments/${tournamentId}/games/${gameId}/events`,
+            await api(
+                `/api/events/${tournamentId}/games/${gameId}/events`,
                 {
                     method: 'POST',
                     body: {
@@ -318,13 +282,10 @@ export default function TournamentGame({
                     },
                 },
             );
-            setEvents((current) => [...current, created].sort(byClock));
             setPlayerFor((current) => ({ ...current, [teamId]: '' }));
 
-            if (created.type === 'flag_catch') {
-                setGame((current) =>
-                    current ? { ...current, finished: true } : current,
-                );
+            // The server decides whether this event ended the game.
+            if ((await loadGame()).game.finished) {
                 stopwatch.pause();
             }
         } catch (error) {
@@ -340,18 +301,11 @@ export default function TournamentGame({
 
     async function removeEvent(eventId: number) {
         await api(
-            `/api/tournaments/${tournamentId}/games/${gameId}/events/${eventId}`,
+            `/api/events/${tournamentId}/games/${gameId}/events/${eventId}`,
             { method: 'DELETE' },
         );
-        const removed = events.find((item) => item.id === eventId);
-        setEvents((current) => current.filter((item) => item.id !== eventId));
-
-        // Removing the flag catch reopens the game on the server too.
-        if (removed?.type === 'flag_catch') {
-            setGame((current) =>
-                current ? { ...current, finished: false } : current,
-            );
-        }
+        // Removing an event can reopen the game or clear the target score.
+        await loadGame();
     }
 
     const [date, time] = (game?.start_time ?? 'T').split('T');
@@ -373,10 +327,18 @@ export default function TournamentGame({
                 onRecord={(type, card) => recordEvent(side.id, type, card)}
                 saving={saving}
                 confirmingFlag={confirmingFlag === side.id}
-                flagCatchAvailable={stopwatch.minute >= flagCatchMinute}
+                flagCatchAvailable={
+                    stopwatch.minute >= flagCatchMinute &&
+                    !events.some((item) => item.type === 'flag_catch')
+                }
             />
         );
     }
+
+    // Removed events aren't in the list, so this is the catch that counts.
+    const flagCatchTeamId = events.find(
+        (item) => item.type === 'flag_catch',
+    )?.team_id;
 
     return (
         <>
@@ -406,11 +368,28 @@ export default function TournamentGame({
                                     </p>
                                     {teamControls(game.team_a)}
                                 </div>
-                                <p className="shrink-0 pt-4 text-4xl font-semibold tracking-tight">
-                                    {teamScore(events, game.team_a.id)}
-                                    <span className="mx-2 text-[var(--tl-dark)]">–</span>
-                                    {teamScore(events, game.team_b.id)}
-                                </p>
+                                <div className="shrink-0 pt-4 text-center">
+                                    <p className="text-4xl font-semibold tracking-tight">
+                                        {teamScore(events, game.team_a.id)}
+                                        {flagMark(game.team_a.id, flagCatchTeamId)}
+                                        <span className="mx-2 text-[var(--tl-dark)]">–</span>
+                                        {teamScore(events, game.team_b.id)}
+                                        {flagMark(game.team_b.id, flagCatchTeamId)}
+                                    </p>
+                                    {/* Scorers get the full clock with controls further down. */}
+                                    {!recording && game.started && (
+                                        <p
+                                            className={`mt-1 text-lg font-semibold tabular-nums ${stopwatch.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                                        >
+                                            {clock(stopwatch.minute, stopwatch.second)}
+                                        </p>
+                                    )}
+                                    {targetScore !== null && (
+                                        <p className="mt-2 rounded-full border border-[var(--tl-primary)] px-3 py-1 text-sm text-[var(--tl-primary)]">
+                                            Target score {targetScore}
+                                        </p>
+                                    )}
+                                </div>
                                 <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                                     <ClubMark
                                         logo={game.team_b.club_logo}
@@ -537,9 +516,11 @@ export default function TournamentGame({
                                                             onClick={() =>
                                                                 removeEvent(item.id)
                                                             }
-                                                            className="h-9 rounded-full border border-red-300/40 px-4 text-sm text-red-200"
+                                                            aria-label={`Remove ${eventLabel(item)}`}
+                                                            title="Remove"
+                                                            className="grid size-9 shrink-0 place-items-center rounded-full border border-red-300/40 text-red-200 hover:bg-red-300/10"
                                                         >
-                                                            Remove
+                                                            <Trash2 className="size-4" />
                                                         </button>
                                                     )}
                                                 </li>

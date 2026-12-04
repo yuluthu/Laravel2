@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\GameClock;
 use App\Support\GameScores;
 use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,7 @@ class BoardController extends Controller
 
     /**
      * @return array{
+     *     tournament_id: int|null,
      *     tournament: string,
      *     polled_at: string,
      *     source: string,
@@ -32,6 +34,7 @@ class BoardController extends Controller
      *         team_b_id: int,
      *         team_a_score: int|null,
      *         team_b_score: int|null,
+     *         flag_catch_team_id?: int|null,
      *         when: string,
      *         live: bool
      *     }>
@@ -55,6 +58,8 @@ class BoardController extends Controller
             }
 
             $games = DB::table('games')
+                ->select('games.*')
+                ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id')
                 ->where('tournament_id', (string) $latest->id)
                 ->where('start_time', '>=', now()->subHour())
                 ->orderBy('start_time')
@@ -84,6 +89,7 @@ class BoardController extends Controller
             $goals = GameScores::forGames($games->pluck('id'));
 
             return [
+                    'tournament_id' => (int) $latest->id,
                     'tournament' => $latest->name,
                     'polled_at' => now()->toIso8601String(),
                     'source' => 'database',
@@ -96,13 +102,17 @@ class BoardController extends Controller
                         $kickoff = Carbon::parse($game->start_time);
 
                         return [
+                            'game_id' => (int) $game->id,
+                            'tournament_id' => (int) $game->tournament_id,
                             'group' => 'Fixture',
                             'team_a_id' => (int) $game->team_a_id,
                             'team_b_id' => (int) $game->team_b_id,
                             'team_a_score' => $goals[(int) $game->id][(int) $game->team_a_id] ?? 0,
                             'team_b_score' => $goals[(int) $game->id][(int) $game->team_b_id] ?? 0,
+                            'flag_catch_team_id' => $game->flag_catch_team_id === null ? null : (int) $game->flag_catch_team_id,
                             'when' => $kickoff->format('D · H:i'),
                             'live' => $kickoff->lessThanOrEqualTo(now()),
+                            'clock' => $game->started_at === null ? null : GameClock::payload($game),
                         ];
                     })->values()->all(),
                 ];
@@ -115,6 +125,7 @@ class BoardController extends Controller
 
     /**
      * @return array{
+     *     tournament_id: int|null,
      *     tournament: string,
      *     polled_at: string,
      *     source: string,
@@ -125,6 +136,7 @@ class BoardController extends Controller
      *         team_b_id: int,
      *         team_a_score: int|null,
      *         team_b_score: int|null,
+     *         flag_catch_team_id?: int|null,
      *         when: string,
      *         live: bool
      *     }>
@@ -133,6 +145,7 @@ class BoardController extends Controller
     private function sample(): array
     {
         return [
+            'tournament_id' => null,
             'tournament' => 'Harbour Cup',
             'polled_at' => now()->toIso8601String(),
             'source' => 'sample',

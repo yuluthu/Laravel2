@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\GameUpdated;
+use App\Support\GameClock;
 use App\Support\GameScores;
 use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
@@ -260,7 +262,7 @@ class TournamentsController extends Controller
         if (! $this->hasNotStarted($record->date_start)) {
             return response()->json([
                 'errors' => [
-                    'team_id' => ['That tournament has already started.'],
+                    'team_id' => ['That event has already started.'],
                 ],
             ], 422);
         }
@@ -320,7 +322,7 @@ class TournamentsController extends Controller
         if (DB::table('tournament_rosters')->where('tournament_id', $tournament)->where('user_id', $data['user_id'])->exists()) {
             return response()->json([
                 'errors' => [
-                    'user_id' => ['That player is already on a roster for this tournament.'],
+                    'user_id' => ['That player is already on a roster for this event.'],
                 ],
             ], 422);
         }
@@ -471,6 +473,7 @@ class TournamentsController extends Controller
                 'name' => $name,
             ],
             'game' => $this->gamePayload($record),
+            'targetScore' => $this->gameOutcome($game)['target'],
             'canEdit' => (bool) $request->user()?->is_admin,
             'events' => $this->eventsFor($game),
             'players' => $request->user()?->is_admin
@@ -521,6 +524,14 @@ class TournamentsController extends Controller
             ], 422);
         }
 
+        if ($data['type'] === 'flag_catch' && $this->activeFlagCatch($game) !== null) {
+            return response()->json([
+                'errors' => [
+                    'type' => ['The flag has already been caught.'],
+                ],
+            ], 422);
+        }
+
         if ($data['type'] === 'timeout') {
             $data['player_id'] = null;
         }
@@ -546,16 +557,12 @@ class TournamentsController extends Controller
                 'updated_at' => now(),
             ]);
 
-            // Catching the flag ends the game.
-            if ($data['type'] === 'flag_catch') {
-                DB::table('games')->where('id', $game)->update([
-                    'finished_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
+            $this->settleGame($game);
 
             return $id;
         });
+
+        $this->broadcastGame($tournament, $game);
 
         return response()->json($this->findEvent($id), 201);
     }
@@ -569,35 +576,88 @@ class TournamentsController extends Controller
         );
 
         $removed = DB::transaction(function () use ($game, $event) {
-            $typeId = DB::table('game_events')
+            $removed = DB::table('game_events')
                 ->where('id', $event)
                 ->where('game_id', $game)
                 ->where('reverted', 0)
-                ->value('type_id');
+                ->update([
+                    'reverted' => 1,
+                    'updated_at' => now(),
+                ]);
 
-            if ($typeId === null) {
+            if ($removed === 0) {
                 return false;
             }
 
-            DB::table('game_events')->where('id', $event)->update([
-                'reverted' => 1,
-                'updated_at' => now(),
-            ]);
-
-            // Removing the flag catch reopens the game it ended.
-            if ((int) $typeId === $this->eventTypeId('flag_catch', null)) {
-                DB::table('games')->where('id', $game)->update([
-                    'finished_at' => null,
-                    'updated_at' => now(),
-                ]);
-            }
+            // Removing a flag catch or a goal can reopen a finished game.
+            $this->settleGame($game);
 
             return true;
         });
 
         abort_unless($removed, 404);
 
+        $this->broadcastGame($tournament, $game);
+
         return response()->json(null, 204);
+    }
+
+    private function activeFlagCatch(int $game): ?object
+    {
+        return DB::table('game_events')
+            ->where('game_id', $game)
+            ->where('type_id', GameScores::FLAG_CATCH)
+            ->where('reverted', 0)
+            ->orderBy('id')
+            ->first(['id', 'team_id']);
+    }
+
+    /**
+     * A flag catch that puts the catching team ahead ends the game. Otherwise
+     * the target is the other team's score at the catch plus 3, and the game
+     * ends when either team reaches it.
+     *
+     * @return array{finished: bool, target: int|null}
+     */
+    private function gameOutcome(int $game): array
+    {
+        $catch = $this->activeFlagCatch($game);
+
+        if ($catch === null) {
+            return ['finished' => false, 'target' => null];
+        }
+
+        $teams = DB::table('games')->where('id', $game)->first(['team_a_id', 'team_b_id']);
+        $catcher = (int) $catch->team_id;
+        $other = $catcher === (int) $teams->team_a_id ? (int) $teams->team_b_id : (int) $teams->team_a_id;
+        // shortcut: "score at the catch" means events entered before it, so a goal entered late with an earlier clock time counts after the catch.
+        $atCatch = GameScores::forGames([$game], (int) $catch->id)[$game] ?? [];
+
+        if (($atCatch[$catcher] ?? 0) > ($atCatch[$other] ?? 0)) {
+            return ['finished' => true, 'target' => null];
+        }
+
+        $target = ($atCatch[$other] ?? 0) + 3;
+        $now = GameScores::forGames([$game])[$game] ?? [];
+
+        return [
+            'finished' => max($now[$catcher] ?? 0, $now[$other] ?? 0) >= $target,
+            'target' => $target,
+        ];
+    }
+
+    /** Store whether the game has finished, based on its current events. */
+    private function settleGame(int $game): void
+    {
+        $finished = $this->gameOutcome($game)['finished'];
+        $stored = DB::table('games')->where('id', $game)->value('finished_at') !== null;
+
+        if ($finished !== $stored) {
+            DB::table('games')->where('id', $game)->update([
+                'finished_at' => $finished ? now() : null,
+                'updated_at' => now(),
+            ]);
+        }
     }
 
     public function storeGame(Request $request, int $tournament): JsonResponse
@@ -613,7 +673,7 @@ class TournamentsController extends Controller
         if (! $this->hasNotEnded($record->date_end)) {
             return response()->json([
                 'errors' => [
-                    'start_time' => ['That tournament has already ended.'],
+                    'start_time' => ['That event has already ended.'],
                 ],
             ], 422);
         }
@@ -641,6 +701,12 @@ class TournamentsController extends Controller
             404,
         );
 
+        if (DB::table('games')->where('id', $game)->whereNotNull('started_at')->exists()) {
+            return response()->json([
+                'errors' => ['start_time' => ['This game has started, so it can no longer be edited.']],
+            ], 422);
+        }
+
         $data = $this->validatedGame($request, $tournament);
 
         DB::table('games')->where('id', $game)->update([
@@ -651,6 +717,52 @@ class TournamentsController extends Controller
         ]);
 
         return response()->json($this->findGame($game));
+    }
+
+    public function updateClock(Request $request, int $tournament, int $game): JsonResponse
+    {
+        abort_unless($request->user()?->is_admin, 403);
+        abort_unless(
+            DB::table('games')->where('id', $game)->where('tournament_id', (string) $tournament)->exists(),
+            404,
+        );
+
+        $data = $request->validate([
+            'elapsed' => ['required', 'integer', 'min:0', 'max:'.GameClock::MAX_MS],
+            'running' => ['required', 'boolean'],
+        ]);
+
+        DB::table('games')->where('id', $game)->update([
+            'clock_elapsed' => $data['elapsed'],
+            'clock_started_ms' => $data['running'] ? GameClock::nowMs() : null,
+        ]);
+
+        if ($data['running']) {
+            // The first start locks the fixture; later starts keep the original time.
+            DB::table('games')->where('id', $game)->whereNull('started_at')->update(['started_at' => now()]);
+        }
+
+        $this->broadcastGame($tournament, $game);
+
+        return response()->json(null, 204);
+    }
+
+    /** Push the game's clock and score to everyone watching the tournament. Call after commit. */
+    private function broadcastGame(int $tournament, int $game): void
+    {
+        $row = DB::table('games')->where('id', $game)->first();
+        $scores = GameScores::forGames([$game])[$game] ?? [];
+
+        // The change is saved either way; a down websocket server only costs the live update.
+        rescue(fn () => GameUpdated::dispatch($tournament, [
+            'game_id' => $game,
+            'started' => $row->started_at !== null,
+            'finished' => $row->finished_at !== null,
+            'clock' => GameClock::payload($row),
+            'team_a_score' => $scores[(int) $row->team_a_id] ?? 0,
+            'team_b_score' => $scores[(int) $row->team_b_id] ?? 0,
+            'flag_catch_team_id' => $this->activeFlagCatch($game)?->team_id,
+        ]));
     }
 
     public function destroyGame(Request $request, int $tournament, int $game): JsonResponse
@@ -783,7 +895,6 @@ class TournamentsController extends Controller
     private function validatedGame(Request $request, int $tournament): array
     {
         $signedUp = Rule::exists('tournament_teams', 'team_id')->where('tournament_id', $tournament);
-
         $data = $request->validate([
             'team_a_id' => ['required', 'integer', 'different:team_b_id', $signedUp],
             'team_b_id' => ['required', 'integer', 'different:team_a_id', $signedUp],
@@ -954,6 +1065,9 @@ class TournamentsController extends Controller
             ->select([
                 'games.id',
                 'games.start_time',
+                'games.started_at',
+                'games.clock_elapsed',
+                'games.clock_started_ms',
                 'games.finished_at',
                 'team_a.id as team_a_id',
                 'team_a.name as team_a_name',
@@ -963,7 +1077,8 @@ class TournamentsController extends Controller
                 'team_b.name as team_b_name',
                 'club_b.name as club_b_name',
                 'club_b.logo as club_b_logo',
-            ]);
+            ])
+            ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id');
     }
 
     /**
@@ -977,9 +1092,12 @@ class TournamentsController extends Controller
         return [
             'id' => (int) $game->id,
             'start_time' => $start->format('Y-m-d\TH:i'),
+            'started' => $game->started_at !== null,
+            'clock' => GameClock::payload($game),
             'finished' => $game->finished_at !== null,
             'team_a_score' => $goals[(int) $game->team_a_id] ?? 0,
             'team_b_score' => $goals[(int) $game->team_b_id] ?? 0,
+            'flag_catch_team_id' => $game->flag_catch_team_id === null ? null : (int) $game->flag_catch_team_id,
             'team_a' => [
                 'id' => (int) $game->team_a_id,
                 'name' => $game->team_a_name,

@@ -71,7 +71,7 @@ export default function TournamentsIndex() {
 
     function loadTournaments() {
         api<{ tournaments: Tournament[]; canCreate: boolean }>(
-            '/api/tournaments',
+            '/api/events',
         ).then((data) => {
             setTournaments(data.tournaments);
             setCanCreate(data.canCreate);
@@ -97,7 +97,7 @@ export default function TournamentsIndex() {
                 body.append('logo', logo);
             }
 
-            const created = await api<Tournament>('/api/tournaments', {
+            const created = await api<Tournament>('/api/events', {
                 method: 'POST',
                 body,
             });
@@ -129,24 +129,16 @@ export default function TournamentsIndex() {
 
     return (
         <>
-            <Head title="Tournaments" />
+            <Head title="Events" />
             <div
                 className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
                 style={themeStyle}
             >
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
-                    <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
-                        Tournaments
-                    </p>
                     <h1 className="mt-2 text-4xl font-semibold tracking-tight">
-                        Fixtures on the calendar.
+                        Events
                     </h1>
-                    <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
-                        {tournaments.length === 0
-                            ? 'No tournaments have been added yet.'
-                            : `${tournaments.length} ${tournaments.length === 1 ? 'tournament' : 'tournaments'} on the books.`}
-                    </p>
 
                     {canCreate && (
                         <form
@@ -154,7 +146,7 @@ export default function TournamentsIndex() {
                             className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
                         >
                             <h2 className="text-lg font-semibold">
-                                Add a tournament
+                                Add an event
                             </h2>
                             <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1.4fr_11rem_11rem_11rem_auto] xl:items-start">
                                 <div>
@@ -166,7 +158,7 @@ export default function TournamentsIndex() {
                                                 event.target.value,
                                             )
                                         }
-                                        placeholder="Tournament name"
+                                        placeholder="Event name"
                                         className={`${fieldClass} w-full`}
                                         required
                                         minLength={5}
@@ -186,7 +178,7 @@ export default function TournamentsIndex() {
                                                 event.target.value,
                                             )
                                         }
-                                        aria-label="Tournament type"
+                                        aria-label="Event type"
                                         className={`${fieldClass} w-full`}
                                     >
                                         {tournamentTypeOptions.map((option) => (
@@ -246,7 +238,7 @@ export default function TournamentsIndex() {
                                     disabled={saving}
                                     className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
                                 >
-                                    Add tournament
+                                    Add event
                                 </button>
                             </div>
                             <div className="mt-3 max-w-md">
@@ -257,7 +249,7 @@ export default function TournamentsIndex() {
                                     key={logoKey}
                                     type="file"
                                     accept="image/jpeg,image/png,image/webp,image/gif"
-                                    aria-label="Tournament logo"
+                                    aria-label="Event logo"
                                     onChange={(event) =>
                                         setLogo(event.target.files?.[0] ?? null)
                                     }

@@ -1,6 +1,11 @@
-import { RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from '@inertiajs/react';
+import { echo } from '@laravel/echo-react';
+import type { ConnectionStatus } from 'laravel-echo';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Query from '@/api/Query';
+import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
+import type { GameClockState } from '@/components/game-clock';
+import { flagMark } from '@/lib/flag-catch';
 
 export type BoardTeam = {
     id: number;
@@ -9,16 +14,24 @@ export type BoardTeam = {
 };
 
 export type BoardFixture = {
+    // Missing in sample data, which has no game pages to link to.
+    game_id?: number;
+    tournament_id?: number;
     group: string;
     team_a_id: number;
     team_b_id: number;
     team_a_score: number | null;
     team_b_score: number | null;
+    flag_catch_team_id?: number | null;
     when: string;
     live: boolean;
+    // Null (or missing in sample data) until the game clock has been started.
+    clock?: GameClockState | null;
 };
 
 export type BoardData = {
+    // Null for sample data.
+    tournament_id: number | null;
     tournament: string;
     polled_at: string;
     source: string;
@@ -43,14 +56,20 @@ export default function Board({
     heading = '',
     className = '',
 }: BoardProps) {
-    const { board, status, refresh } = useBoardState(initial, roster);
+    const { board, loadedAt, failed } = useBoardState(initial, roster);
+    const connection = useConnection();
+    // Sample data has no tournament; channel 0 never receives anything.
+    const liveGames = useLiveGames(board?.tournament_id ?? 0);
 
     return (
         <div className={className}>
             {summary && (
                 <dl className="mb-8 grid gap-4 sm:grid-cols-3">
-                    <Stat label="Tournament" value={board?.tournament ?? '—'} />
-                    <Stat label="Teams" value={String(board?.teams.length ?? 0)} />
+                    <Stat label="Event" value={board?.tournament ?? '—'} />
+                    <Stat
+                        label="Teams"
+                        value={String(board?.teams.length ?? 0)}
+                    />
                     <Stat
                         label="Fixtures"
                         value={String(board?.fixtures.length ?? 0)}
@@ -63,90 +82,121 @@ export default function Board({
                         {board?.tournament ? (
                             <>
                                 <p className="text-xs tracking-wide text-[var(--tl-text)]">
-                                    Latest Tournament:
+                                    Latest Event:
                                 </p>
                                 <p className="text-lg font-semibold">
                                     {board.tournament}
                                 </p>
                             </>
                         ) : (
-                            <h2 className="text-lg font-semibold">This weekend</h2>
+                            <h2 className="text-lg font-semibold">
+                                This weekend
+                            </h2>
                         )}
                     </div>
                     <div className="flex items-center gap-2">
                         <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
-                            {statusLabel(status, board)}
+                            {statusLabel(board, failed, connection)}
                         </span>
-                        <button
-                            type="button"
-                            className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] p-2 text-[var(--tl-primary)]"
-                            aria-label="Refresh the board"
-                            onClick={refresh}
-                        >
-                            <RefreshCw className="size-4" />
-                        </button>
                     </div>
                 </div>
                 <ul className="space-y-2">
-                    {(board?.fixtures ?? []).map((fixture) => (
-                        <li
-                            key={`${fixture.team_a_id}-${fixture.team_b_id}-${fixture.when}`}
-                            className="grid grid-cols-[1fr_auto] items-center gap-3 rounded-2xl bg-[var(--tl-bg)] px-4 py-3"
-                        >
-                            <div>
-                                <p className="text-xs text-[var(--tl-dark)]">
-                                    {fixture.group}
-                                </p>
-                                {logos ? (
-                                    <p className="mt-2 flex items-center gap-3">
-                                        <TeamMark
-                                            team={teamFor(
-                                                board?.teams ?? [],
-                                                fixture.team_a_id,
-                                            )}
-                                        />
-                                        <span className="text-sm text-[var(--tl-dark)]">
-                                            vs
-                                        </span>
-                                        <TeamMark
-                                            team={teamFor(
-                                                board?.teams ?? [],
-                                                fixture.team_b_id,
-                                            )}
-                                        />
-                                    </p>
-                                ) : (
-                                    <p className="font-medium">
-                                        {teamFor(
-                                            board?.teams ?? [],
-                                            fixture.team_a_id,
-                                        ).name}
-                                        <span className="mx-2 text-[var(--tl-dark)]">
-                                            vs
-                                        </span>
-                                        {teamFor(
-                                            board?.teams ?? [],
-                                            fixture.team_b_id,
-                                        ).name}
-                                    </p>
+                    {(board?.fixtures ?? []).map((fixture) => {
+                        const live = fixture.game_id
+                            ? liveGames[fixture.game_id]
+                            : undefined;
+                        const shown = newestClock(
+                            fixture.clock ?? { elapsed: 0, running: false },
+                            Boolean(fixture.clock),
+                            loadedAt,
+                            live,
+                        );
+                        // A live update beats the last poll only if it arrived after it.
+                        const score =
+                            live && live.since > loadedAt ? live : fixture;
+
+                        return (
+                            <li
+                                key={`${fixture.team_a_id}-${fixture.team_b_id}-${fixture.when}`}
+                                className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-[var(--tl-bg)] px-4 py-3 has-[a]:hover:bg-white/5"
+                            >
+                                {fixture.game_id && fixture.tournament_id && (
+                                    // Stretched over the whole tile so any part of it opens the game.
+                                    <Link
+                                        href={`/events/${fixture.tournament_id}/games/${fixture.game_id}`}
+                                        aria-label={`${teamFor(board?.teams ?? [], fixture.team_a_id).name} vs ${teamFor(board?.teams ?? [], fixture.team_b_id).name}`}
+                                        className="absolute inset-0 rounded-2xl"
+                                    />
                                 )}
-                            </div>
-                            <div className="text-right">
-                                <p className="font-semibold tabular-nums">
-                                    {scoreLabel(fixture)}
-                                </p>
-                                <p
-                                    className={
-                                        fixture.live
-                                            ? 'text-xs text-[var(--tl-primary)]'
-                                            : 'text-xs text-[var(--tl-dark)]'
-                                    }
-                                >
-                                    {fixture.when}
-                                </p>
-                            </div>
-                        </li>
-                    ))}
+                                <div>
+                                    <p className="text-xs text-[var(--tl-dark)]">
+                                        {fixture.group}
+                                    </p>
+                                    {logos ? (
+                                        <p className="mt-2 flex items-center gap-3">
+                                            <TeamMark
+                                                team={teamFor(
+                                                    board?.teams ?? [],
+                                                    fixture.team_a_id,
+                                                )}
+                                            />
+                                            <span className="text-sm text-[var(--tl-dark)]">
+                                                vs
+                                            </span>
+                                            <TeamMark
+                                                team={teamFor(
+                                                    board?.teams ?? [],
+                                                    fixture.team_b_id,
+                                                )}
+                                            />
+                                        </p>
+                                    ) : (
+                                        <p className="font-medium">
+                                            {
+                                                teamFor(
+                                                    board?.teams ?? [],
+                                                    fixture.team_a_id,
+                                                ).name
+                                            }
+                                            <span className="mx-2 text-[var(--tl-dark)]">
+                                                vs
+                                            </span>
+                                            {
+                                                teamFor(
+                                                    board?.teams ?? [],
+                                                    fixture.team_b_id,
+                                                ).name
+                                            }
+                                        </p>
+                                    )}
+                                </div>
+                                {/* Empty cell keeps the score on the right before kick-off. */}
+                                <div className="text-center">
+                                    {shown.started && (
+                                        <GameClock
+                                            clock={shown.clock}
+                                            since={shown.since}
+                                            className={`text-2xl font-semibold tracking-tight ${shown.clock.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                                        />
+                                    )}
+                                </div>
+                                <div className="text-right">
+                                    <p className="font-semibold tabular-nums">
+                                        {scoreLabel(fixture, score)}
+                                    </p>
+                                    <p
+                                        className={
+                                            fixture.live
+                                                ? 'text-xs text-[var(--tl-primary)]'
+                                                : 'text-xs text-[var(--tl-dark)]'
+                                        }
+                                    >
+                                        {fixture.when}
+                                    </p>
+                                </div>
+                            </li>
+                        );
+                    })}
                 </ul>
             </section>
         </div>
@@ -162,53 +212,67 @@ function Stat({ label, value }: { label: string; value: string }) {
     );
 }
 
-function useBoardState(initial: BoardData | null, roster: boolean): {
+/** Loads the board once; after that, clocks and scores arrive over the websocket. */
+function useBoardState(
+    initial: BoardData | null,
+    roster: boolean,
+): {
     board: BoardData | null;
-    status: 'live' | 'error';
-    refresh: () => void;
+    loadedAt: number;
+    failed: boolean;
 } {
     const [board, setBoard] = useState<BoardData | null>(initial);
-    const [status, setStatus] = useState<'live' | 'error'>('live');
-    const [cycle, setCycle] = useState(0);
-
-    const reload = useCallback(async () => {
-        try {
-            const next = (await Query(roster ? 'board?roster=1' : 'board')) as BoardData;
-
-            setBoard(next);
-            setStatus('live');
-        } catch {
-            setStatus('error');
-        }
-    }, [roster]);
-
-    const refresh = useCallback(() => {
-        setCycle((value) => value + 1);
-    }, []);
+    // When the board data arrived; running clocks count on from here.
+    const [loadedAt, setLoadedAt] = useState(() => Date.now());
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
-        void reload();
+        // The welcome page already renders with board data from the server.
+        if (initial) {
+            return;
+        }
 
-        const timer = window.setInterval(() => {
-            void reload();
-        }, 10000);
+        Query(roster ? 'board?roster=1' : 'board')
+            .then((next) => {
+                setBoard(next as BoardData);
+                setLoadedAt(Date.now());
+            })
+            .catch(() => setFailed(true));
+    }, [initial, roster]);
 
-        return () => window.clearInterval(timer);
-    }, [reload, cycle]);
-
-    return { board, status, refresh };
+    return { board, loadedAt, failed };
 }
 
-function statusLabel(status: 'live' | 'error', board: BoardData | null): ReactNode {
-    if (status === 'error') {
-        return 'Offline';
-    }
+/**
+ * The websocket's status, or null while server rendering. echo-react's useConnectionStatus
+ * opens the socket during render, which crashes Inertia SSR.
+ */
+function useConnection(): ConnectionStatus | null {
+    return useSyncExternalStore(
+        (onChange) => echo().connector.onConnectionChange(onChange),
+        () => echo().connectionStatus(),
+        () => null,
+    );
+}
 
+function statusLabel(
+    board: BoardData | null,
+    failed: boolean,
+    connection: ConnectionStatus | null,
+): string {
     if (!board) {
-        return 'Loading';
+        return failed ? 'Offline' : 'Loading';
     }
 
-    return `Updated ${formatPolledAt(board.polled_at)}`;
+    if (connection === 'connected') {
+        return 'Live';
+    }
+
+    if (connection === null || connection === 'connecting') {
+        return 'Connecting';
+    }
+
+    return connection === 'reconnecting' ? 'Reconnecting' : 'Offline';
 }
 
 function teamFor(teams: BoardTeam[], id: number): BoardTeam {
@@ -244,24 +308,18 @@ function TeamMark({ team }: { team: BoardTeam }) {
     );
 }
 
-function scoreLabel(fixture: BoardFixture): string {
-    if (fixture.team_a_score === null || fixture.team_b_score === null) {
+function scoreLabel(
+    fixture: BoardFixture,
+    score: Pick<
+        BoardFixture,
+        'team_a_score' | 'team_b_score' | 'flag_catch_team_id'
+    >,
+): string {
+    if (score.team_a_score === null || score.team_b_score === null) {
         return '—';
     }
 
-    return `${fixture.team_a_score}–${fixture.team_b_score}`;
-}
+    const flag = score.flag_catch_team_id;
 
-function formatPolledAt(value: string): string {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return 'just now';
-    }
-
-    return date.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-    });
+    return `${score.team_a_score}${flagMark(fixture.team_a_id, flag)}–${score.team_b_score}${flagMark(fixture.team_b_id, flag)}`;
 }

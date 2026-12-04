@@ -34,7 +34,7 @@ export default function Dashboard() {
                         Good to see you, {name}.
                     </h1>
                     <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
-                        The latest tournament, the sides in it, and the fixtures
+                        The latest event, the sides in it, and the fixtures
                         still to come.
                     </p>
 

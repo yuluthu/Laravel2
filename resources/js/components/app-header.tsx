@@ -129,7 +129,7 @@ function SiteLinks({
                 className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
                 onClick={onNavigate}
             >
-                Tournaments
+                Events
             </Link>
             {signedIn && siteAdmin && (
                 <Link

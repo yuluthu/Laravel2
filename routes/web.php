@@ -12,18 +12,21 @@ Route::get('/', function (BoardController $board) {
 })->name('home');
 
 Route::inertia('clubs', 'clubs/index')->name('clubs.index');
-Route::inertia('tournaments', 'tournaments/index')->name('tournaments.index');
-Route::get('tournaments/{tournament}', function (int $tournament) {
+Route::inertia('events', 'tournaments/index')->name('tournaments.index');
+Route::get('events/{tournament}', function (int $tournament) {
     return inertia('tournaments/show', [
         'tournamentId' => $tournament,
     ]);
 })->name('tournaments.show');
-Route::get('tournaments/{tournament}/games/{game}', function (int $tournament, int $game) {
+Route::get('events/{tournament}/games/{game}', function (int $tournament, int $game) {
     return inertia('tournaments/game', [
         'tournamentId' => $tournament,
         'gameId' => $game,
     ]);
 })->name('tournaments.games.show');
+// Old /tournaments links (bookmarks, shared games) keep working.
+Route::get('tournaments/{path?}', fn (?string $path = null) => redirect('/events'.($path === null ? '' : "/{$path}"), 301))
+    ->where('path', '.*');
 Route::get('clubs/{club}/teams', function (int $club) {
     return inertia('clubs/teams', [
         'clubId' => $club,

@@ -89,7 +89,7 @@ export default function Welcome({
                                     href={tournaments()}
                                     className={`rounded-full bg-[var(--tl-primary)] px-5 py-3 text-sm font-semibold text-[var(--tl-text)] hover:bg-[var(--tl-primary)]`}
                                 >
-                                    View Tournaments
+                                    View Events
                                 </Link>
                             </div>
                         </div>

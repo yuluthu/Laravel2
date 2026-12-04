@@ -115,7 +115,11 @@ class TeamsController extends Controller
             ], 422);
         }
 
-        DB::table('teams')->where('id', $team)->delete();
+        DB::transaction(function () use ($team) {
+            DB::table('tournament_rosters')->where('team_id', $team)->delete();
+            DB::table('tournament_teams')->where('team_id', $team)->delete();
+            DB::table('teams')->where('id', $team)->delete();
+        });
 
         return response()->json(null, 204);
     }

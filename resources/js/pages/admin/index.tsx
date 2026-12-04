@@ -58,6 +58,8 @@ const months = [
     'Dec',
 ];
 
+const tabs = ['Users', 'Clubs', 'Events'] as const;
+
 function formatDate(value: string): string {
     const [year, month, day] = value.split('-');
 
@@ -69,7 +71,7 @@ export default function AdminIndex() {
     const [users, setUsers] = useState<Person[]>([]);
     const [clubs, setClubs] = useState<Club[]>([]);
     const [tournaments, setTournaments] = useState<Tournament[]>([]);
-    const [usersOpen, setUsersOpen] = useState(false);
+    const [tab, setTab] = useState<(typeof tabs)[number]>('Users');
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [saving, setSaving] = useState(false);
@@ -157,23 +159,37 @@ export default function AdminIndex() {
                         Admin
                     </h1>
                     <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
-                        Users, clubs, and tournaments across QuadTrack.
+                        Users, clubs, and events across QuadTrack.
                     </p>
 
                     <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                        <Stat
-                            label="Users"
-                            value={counts?.users}
-                            active={usersOpen}
-                            onClick={() => setUsersOpen((open) => !open)}
-                        />
+                        <Stat label="Users" value={counts?.users} />
                         <Stat label="Clubs" value={counts?.clubs} />
                         <Stat label="Teams" value={counts?.teams} />
-                        <Stat label="Tournaments" value={counts?.tournaments} />
+                        <Stat label="Events" value={counts?.tournaments} />
                         <Stat label="Games" value={counts?.games} />
                     </dl>
 
-                    {usersOpen && (
+                    <div className="mt-8 flex flex-wrap gap-2" role="tablist">
+                        {tabs.map((name) => (
+                            <button
+                                key={name}
+                                type="button"
+                                role="tab"
+                                aria-selected={tab === name}
+                                onClick={() => setTab(name)}
+                                className={
+                                    tab === name
+                                        ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                        : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                }
+                            >
+                                {name}
+                            </button>
+                        ))}
+                    </div>
+
+                    {tab === 'Users' && (
                         <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
                             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                 Users
@@ -245,7 +261,7 @@ export default function AdminIndex() {
                         </section>
                     )}
 
-                    <div className="mt-6 grid gap-4 lg:grid-cols-2">
+                    {tab === 'Clubs' && (
                         <Panel title="Clubs">
                             {clubs.map((club) => (
                                 <li key={club.id} className="py-3">
@@ -261,7 +277,9 @@ export default function AdminIndex() {
                                 </li>
                             ))}
                         </Panel>
-                        <Panel title="Tournaments">
+                    )}
+                    {tab === 'Events' && (
+                        <Panel title="Events">
                             {tournaments.map((tournament) => (
                                 <li key={tournament.id} className="py-3">
                                     <Link
@@ -280,49 +298,19 @@ export default function AdminIndex() {
                                 </li>
                             ))}
                         </Panel>
-                    </div>
+                    )}
                 </main>
             </div>
         </>
     );
 }
 
-function Stat({
-    label,
-    value,
-    active = false,
-    onClick,
-}: {
-    label: string;
-    value?: number;
-    active?: boolean;
-    onClick?: () => void;
-}) {
-    const className = `rounded-3xl border px-5 py-4 text-left ${
-        active
-            ? 'border-[var(--tl-primary)] bg-[var(--tl-highlight)]'
-            : 'border-white/10 bg-[var(--tl-secondary)]'
-    } ${onClick ? 'cursor-pointer hover:border-[var(--tl-primary)]' : ''}`;
-    const body = (
-        <>
+function Stat({ label, value }: { label: string; value?: number }) {
+    return (
+        <div className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] px-5 py-4">
             <dt className="text-sm text-[var(--tl-faded)]">{label}</dt>
             <dd className="mt-1 text-2xl font-semibold">{value ?? '–'}</dd>
-        </>
-    );
-
-    if (!onClick) {
-        return <div className={className}>{body}</div>;
-    }
-
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-expanded={active}
-            className={className}
-        >
-            {body}
-        </button>
+        </div>
     );
 }
 
@@ -334,11 +322,11 @@ function Panel({
     children: ReactNode;
 }) {
     return (
-        <section className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 {title}
             </h2>
-            <ul className="mt-2 divide-y divide-white/10">{children}</ul>
+            <ul className="mt-4 divide-y divide-white/10">{children}</ul>
         </section>
     );
 }

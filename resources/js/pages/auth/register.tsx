@@ -110,5 +110,5 @@ export default function Register() {
 
 Register.layout = {
     title: 'Create your account',
-    description: 'Open a tournament, then invite the clubs.',
+    description: 'Open an event, then invite the clubs.',
 };

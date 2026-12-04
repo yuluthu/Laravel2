@@ -13,7 +13,7 @@ class MatchEvent extends Model
     /** @use HasFactory<\Database\Factories\MatchEventFactory> */
     use HasFactory;
 
-    protected $table = 'match_events';
+    protected $table = 'game_events';
 
     public function device(): BelongsTo
     {

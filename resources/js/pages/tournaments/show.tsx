@@ -2,7 +2,14 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
+import {
+    GameClock,
+    newestClock,
+    useLiveGames,
+} from '@/components/game-clock';
+import type { GameClockState, LiveClock } from '@/components/game-clock';
 import InputError from '@/components/input-error';
+import { flagMark } from '@/lib/flag-catch';
 import { Spinner } from '@/components/ui/spinner';
 import {
     tournamentTypeLabel,
@@ -52,9 +59,12 @@ type GameSide = {
 type Game = {
     id: number;
     start_time: string;
+    started: boolean;
+    clock: GameClockState;
     finished: boolean;
     team_a_score: number | null;
     team_b_score: number | null;
+    flag_catch_team_id: number | null;
     team_a: GameSide;
     team_b: GameSide;
 };
@@ -173,6 +183,8 @@ export default function TournamentShow({
     });
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
     const [games, setGames] = useState<Game[]>([]);
+    const [gamesLoadedAt, setGamesLoadedAt] = useState(0);
+    const liveGames = useLiveGames(tournamentId);
     const [rosters, setRosters] = useState<Roster[]>([]);
     const [stats, setStats] = useState<TournamentStats | null>(null);
     const [tab, setTab] = useState<'tournament' | 'rosters' | 'stats'>('tournament');
@@ -211,7 +223,7 @@ export default function TournamentShow({
             availableTeams: AvailableTeam[];
             games: Game[];
             rosters: Roster[];
-        }>(`/api/tournaments/${tournamentId}`).then((data) => {
+        }>(`/api/events/${tournamentId}`).then((data) => {
             setTournament(data.tournament);
             setTeams(data.teams);
             setCanEdit(data.canEdit);
@@ -219,6 +231,7 @@ export default function TournamentShow({
             setCanAddGames(data.canAddGames);
             setAvailableTeams(data.availableTeams);
             setGames(data.games);
+            setGamesLoadedAt(Date.now());
             setRosters(data.rosters);
             add.setData('team_id', '');
         });
@@ -233,7 +246,7 @@ export default function TournamentShow({
             return;
         }
 
-        api<TournamentStats>(`/api/tournaments/${tournamentId}/stats`).then(
+        api<TournamentStats>(`/api/events/${tournamentId}/stats`).then(
             setStats,
         );
     }, [tab, tournamentId]);
@@ -251,7 +264,7 @@ export default function TournamentShow({
 
         try {
             const created = await api<SignedUpTeam>(
-                `/api/tournaments/${tournamentId}/teams`,
+                `/api/events/${tournamentId}/teams`,
                 {
                     method: 'POST',
                     body: add.data,
@@ -291,7 +304,7 @@ export default function TournamentShow({
 
         try {
             const created = await api<Game>(
-                `/api/tournaments/${tournamentId}/games`,
+                `/api/events/${tournamentId}/games`,
                 {
                     method: 'POST',
                     body: {
@@ -358,7 +371,7 @@ export default function TournamentShow({
                 body.append('logo', logo);
             }
 
-            await api(`/api/tournaments/${tournamentId}`, {
+            await api(`/api/events/${tournamentId}`, {
                 method: 'PATCH',
                 body,
             });
@@ -390,7 +403,7 @@ export default function TournamentShow({
                         href={tournaments()}
                         className="text-sm text-[var(--tl-primary)] hover:text-white"
                     >
-                        All tournaments
+                        All events
                     </Link>
                     {tournament && (
                         <>
@@ -409,7 +422,7 @@ export default function TournamentShow({
                                     : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
                             }
                         >
-                            Tournament
+                            Event
                         </button>
                         <button
                             type="button"
@@ -450,7 +463,7 @@ export default function TournamentShow({
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
                             <div className="flex items-center justify-between gap-3 px-6 pt-6">
                                 <h2 className="text-lg font-semibold">
-                                    Tournament details
+                                    Event details
                                 </h2>
                                 {canEdit && !editing && (
                                     <button
@@ -484,7 +497,7 @@ export default function TournamentShow({
                                                 key={logoKey}
                                                 type="file"
                                                 accept="image/jpeg,image/png,image/webp,image/gif"
-                                                aria-label="Tournament logo"
+                                                aria-label="Event logo"
                                                 onChange={(event) =>
                                                     setLogo(
                                                         event.target.files?.[0] ??
@@ -510,7 +523,7 @@ export default function TournamentShow({
                                                         event.target.value,
                                                     )
                                                 }
-                                                aria-label="Tournament name"
+                                                aria-label="Event name"
                                                 className={`${fieldClass} mt-1 w-full`}
                                                 required
                                                 minLength={5}
@@ -533,7 +546,7 @@ export default function TournamentShow({
                                                         event.target.value,
                                                     )
                                                 }
-                                                aria-label="Tournament type"
+                                                aria-label="Event type"
                                                 className={`${fieldClass} mt-1 w-full`}
                                             >
                                                 {tournamentTypeOptions.map(
@@ -649,7 +662,7 @@ export default function TournamentShow({
                                     )}
                                 </div>
                             )}
-                            <div className="mt-8 px-6">
+                            <div className="mt-8 px-6 mb-6">
                                 <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
                                     <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                         Games
@@ -741,6 +754,8 @@ export default function TournamentShow({
                                                 <GameTile
                                                     key={game.id}
                                                     game={game}
+                                                    clockSince={gamesLoadedAt}
+                                                    liveClock={liveGames[game.id]}
                                                     teams={teams}
                                                     tournamentId={tournamentId}
                                                     canEdit={canEdit}
@@ -767,103 +782,6 @@ export default function TournamentShow({
                                                         )
                                                     }
                                                 />
-                                            ))}
-                                        </ul>
-                                    )}
-                                </section>
-                            </div>
-                            <div className="mt-4 px-6 pb-6">
-                                <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
-                                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
-                                        Signed up teams
-                                    </h2>
-                                    {editing && canAddTeams && (
-                                        <form
-                                            onSubmit={addTeam}
-                                            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
-                                        >
-                                            <div className="min-w-0 flex-1">
-                                                <select
-                                                    value={add.data.team_id}
-                                                    onChange={(event) =>
-                                                        add.setData(
-                                                            'team_id',
-                                                            event.target.value,
-                                                        )
-                                                    }
-                                                    aria-label="Team"
-                                                    className={`${selectClass} w-full`}
-                                                    disabled={
-                                                        availableTeams.length === 0
-                                                    }
-                                                    required
-                                                >
-                                                    <option value="">
-                                                        {availableTeams.length === 0
-                                                            ? 'No teams left to add'
-                                                            : 'Please select'}
-                                                    </option>
-                                                    {availableTeams.map((team) => (
-                                                        <option
-                                                            key={team.id}
-                                                            value={team.id}
-                                                        >
-                                                            {team.name}
-                                                            {team.club_name
-                                                                ? ` (${team.club_name})`
-                                                                : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <InputError
-                                                    message={add.errors.team_id}
-                                                    className="mt-2"
-                                                />
-                                            </div>
-                                            <button
-                                                type="submit"
-                                                disabled={
-                                                    saving ||
-                                                    add.data.team_id === '' ||
-                                                    availableTeams.length === 0
-                                                }
-                                                className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
-                                            >
-                                                Add team
-                                            </button>
-                                        </form>
-                                    )}
-                                    {teams.length === 0 ? (
-                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
-                                            No teams have signed up yet.
-                                        </p>
-                                    ) : (
-                                        <ul className="mt-4 divide-y divide-white/10">
-                                            {teams.map((team) => (
-                                                <li
-                                                    key={team.id}
-                                                    className="flex items-center justify-between gap-3 py-3"
-                                                >
-                                                    <span>
-                                                        {team.name}
-                                                        {team.club_name && (
-                                                            <span className="ml-2 text-sm text-[var(--tl-faded)]">
-                                                                {team.club_name}
-                                                            </span>
-                                                        )}
-                                                    </span>
-                                                    <span
-                                                        className={
-                                                            team.active
-                                                                ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
-                                                                : 'rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
-                                                        }
-                                                    >
-                                                        {team.active
-                                                            ? 'Active'
-                                                            : 'Inactive'}
-                                                    </span>
-                                                </li>
                                             ))}
                                         </ul>
                                     )}
@@ -1094,7 +1012,7 @@ function Rosters({
     return (
         <div className="mt-6">
             <p className="text-sm text-[var(--tl-faded)]">
-                A player can only be on one roster for this tournament.
+                A player can only be on one roster for this event.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {rosters.map((roster) => (
@@ -1129,7 +1047,7 @@ function RosterCard({
 
         try {
             const updated = await api<Roster[]>(
-                `/api/tournaments/${tournamentId}/teams/${roster.team_id}/roster`,
+                `/api/events/${tournamentId}/teams/${roster.team_id}/roster`,
                 { method: 'POST', body: form.data },
             );
             onChanged(updated);
@@ -1147,7 +1065,7 @@ function RosterCard({
 
     async function removePlayer(userId: number) {
         const updated = await api<Roster[]>(
-            `/api/tournaments/${tournamentId}/teams/${roster.team_id}/roster/${userId}`,
+            `/api/events/${tournamentId}/teams/${roster.team_id}/roster/${userId}`,
             { method: 'DELETE' },
         );
         onChanged(updated);
@@ -1270,6 +1188,8 @@ function scoreText(score: number | null): string {
 
 function GameTile({
     game,
+    clockSince,
+    liveClock,
     teams,
     tournamentId,
     canEdit,
@@ -1277,6 +1197,8 @@ function GameTile({
     onRemoved,
 }: {
     game: Game;
+    clockSince: number;
+    liveClock: LiveClock | undefined;
     teams: SignedUpTeam[];
     tournamentId: number;
     canEdit: boolean;
@@ -1285,6 +1207,7 @@ function GameTile({
 }) {
     const [editingGame, setEditingGame] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
+    const shown = newestClock(game.clock, game.started, clockSince, liveClock);
     const form = useForm({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
@@ -1299,7 +1222,7 @@ function GameTile({
 
         try {
             const saved = await api<Game>(
-                `/api/tournaments/${tournamentId}/games/${game.id}`,
+                `/api/events/${tournamentId}/games/${game.id}`,
                 { method: 'PATCH', body: form.data },
             );
             onSaved(saved);
@@ -1316,7 +1239,7 @@ function GameTile({
     }
 
     async function remove() {
-        await api(`/api/tournaments/${tournamentId}/games/${game.id}`, {
+        await api(`/api/events/${tournamentId}/games/${game.id}`, {
             method: 'DELETE',
         });
         onRemoved();
@@ -1372,7 +1295,7 @@ function GameTile({
             ) : (
                 <>
                     <Link
-                        href={`/tournaments/${tournamentId}/games/${game.id}`}
+                        href={`/events/${tournamentId}/games/${game.id}`}
                         className="block p-5 hover:bg-white/5"
                     >
                     <div className="flex items-center justify-between gap-3">
@@ -1385,11 +1308,22 @@ function GameTile({
                                 {game.team_a.name}
                             </p>
                         </div>
-                        <p className="shrink-0 text-3xl font-semibold tracking-tight">
-                            {scoreText(game.team_a_score)}
-                            <span className="mx-2 text-[var(--tl-dark)]">–</span>
-                            {scoreText(game.team_b_score)}
-                        </p>
+                        <div className="shrink-0 text-center">
+                            <p className="text-3xl font-semibold tracking-tight">
+                                {scoreText(game.team_a_score)}
+                                {flagMark(game.team_a.id, game.flag_catch_team_id)}
+                                <span className="mx-2 text-[var(--tl-dark)]">–</span>
+                                {scoreText(game.team_b_score)}
+                                {flagMark(game.team_b.id, game.flag_catch_team_id)}
+                            </p>
+                            {shown.started && (
+                                <GameClock
+                                    clock={shown.clock}
+                                    since={shown.since}
+                                    className={`mt-1 block text-sm ${shown.clock.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                                />
+                            )}
+                        </div>
                         <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                             <ClubMark
                                 logo={game.team_b.club_logo}
@@ -1412,13 +1346,16 @@ function GameTile({
                     </Link>
                     {canEdit && (
                         <div className="flex justify-center gap-2 px-5 pb-5">
-                            <button
-                                type="button"
-                                onClick={() => setEditingGame(true)}
-                                className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
-                            >
-                                Edit
-                            </button>
+                            {/* A started game is locked; the server refuses edits too. */}
+                            {!shown.started && (
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingGame(true)}
+                                    className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                >
+                                    Edit
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={remove}
