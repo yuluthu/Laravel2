@@ -1,0 +1,46 @@
+# Runs the image the deploy workflow publishes. On the server:
+#   docker compose -f compose.production.yaml pull
+#   docker compose -f compose.production.yaml up -d
+# Settings come from a .env file next to this one (see .env.example); the
+# database is expected to live outside these containers.
+#
+# Put a TLS-terminating proxy (Caddy, nginx, Traefik, a load balancer) in front:
+#   https://your-domain        -> app:8000
+#   wss://your-domain/app/...  -> reverb:8080   (VITE_REVERB_HOST/PORT/SCHEME point here)
+
+x-app: &app
+  image: ghcr.io/yuluthu/laravel2:latest
+  env_file: .env
+  restart: unless-stopped
+
+services:
+  # Runs pending migrations once per deploy, before the app starts.
+  migrate:
+    <<: *app
+    command: ["php", "artisan", "migrate", "--force"]
+    restart: "no"
+
+  app:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      # The app publishes to Reverb over the internal network.
+      REVERB_HOST: reverb
+      REVERB_PORT: 8080
+      REVERB_SCHEME: http
+    volumes:
+      - uploads:/app/storage/app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  reverb:
+    <<: *app
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  # Club and event logos.
+  uploads:

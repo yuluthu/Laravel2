@@ -1,10 +1,11 @@
 name: tests
 
 on:
+  # main is tested by the deploy workflow, which calls this one before building.
+  workflow_call:
   push:
     branches:
       - develop
-      - main
       - master
       - workos
   pull_request:

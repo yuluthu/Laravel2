@@ -20,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
         $middleware->statefulApi();
+        // In production the container is only reachable through the TLS proxy, so trust its
+        // X-Forwarded-* headers; without this, asset and redirect URLs come out as http.
+        $middleware->trustProxies(at: '*');
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
