@@ -78,6 +78,10 @@ Commands assume Ubuntu or Debian, a user called `deploy` and the app in `/srv/la
 
 ## Day to day
 
+- **Changing `shared/.env`:** each deploy caches the settings, so an edit only takes effect after
+  `cd /srv/laravel2/current && php artisan optimize && sudo systemctl reload php8.4-fpm`
+  (or the next deploy).
+
 - **Logs:** `/srv/laravel2/shared/storage/logs/laravel.log`, and `journalctl -u reverb` for Reverb.
 - **Roll back:** as `deploy`, run
   ```sh
