@@ -2,11 +2,11 @@
 
 namespace Database\Factories;
 
-use App\Club;
+use App\Models\Club;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Club>
+ * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Club>
  */
 class ClubFactory extends Factory
 {

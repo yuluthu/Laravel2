@@ -15,14 +15,14 @@ class GameUpdated implements ShouldBroadcastNow
      * @param  array{game_id: int, started: bool, finished: bool, clock: array{elapsed: int, running: bool}, team_a_score: int, team_b_score: int, flag_catch_team_id: int|null}  $game
      */
     public function __construct(
-        public int $tournamentId,
+        public int $eventId,
         public array $game,
     ) {}
 
     public function broadcastOn(): Channel
     {
         // Public: clocks and scores are shown to everyone, signed in or not.
-        return new Channel("tournaments.{$this->tournamentId}");
+        return new Channel("events.{$this->eventId}");
     }
 
     /**

@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Club;
+use App\Models\Event;
+use App\Models\Game;
+use App\Models\Team;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -18,8 +21,7 @@ class AdminController extends Controller
 
         $users = $this->users();
 
-        $clubs = DB::table('clubs')
-            ->leftJoin('users', 'users.id', '=', 'clubs.admin_id')
+        $clubs = Club::leftJoin('users', 'users.id', '=', 'clubs.admin_id')
             ->orderBy('clubs.name')
             ->get(['clubs.id', 'clubs.name', 'users.name as admin_name'])
             ->map(fn ($club) => [
@@ -29,29 +31,28 @@ class AdminController extends Controller
             ])
             ->values();
 
-        $tournaments = DB::table('tournaments')
-            ->orderByDesc('date_start')
+        $events = Event::orderByDesc('date_start')
             ->orderBy('name')
             ->get(['id', 'name', 'date_start', 'date_end'])
-            ->map(fn ($tournament) => [
-                'id' => (int) $tournament->id,
-                'name' => $tournament->name,
-                'date_start' => substr((string) $tournament->date_start, 0, 10),
-                'date_end' => substr((string) $tournament->date_end, 0, 10),
+            ->map(fn ($event) => [
+                'id' => (int) $event->id,
+                'name' => $event->name,
+                'date_start' => substr((string) $event->date_start, 0, 10),
+                'date_end' => substr((string) $event->date_end, 0, 10),
             ])
             ->values();
 
         return response()->json([
             'counts' => [
-                'users' => DB::table('users')->count(),
-                'clubs' => DB::table('clubs')->count(),
-                'teams' => DB::table('teams')->count(),
-                'tournaments' => DB::table('tournaments')->count(),
-                'games' => DB::table('games')->count(),
+                'users' => User::count(),
+                'clubs' => Club::count(),
+                'teams' => Team::count(),
+                'events' => Event::count(),
+                'games' => Game::count(),
             ],
             'users' => $users,
             'clubs' => $clubs,
-            'tournaments' => $tournaments,
+            'events' => $events,
         ]);
     }
 
@@ -85,11 +86,10 @@ class AdminController extends Controller
     public function makeAdmin(Request $request, int $user): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
-        abort_unless(DB::table('users')->where('id', $user)->exists(), 404);
+        abort_unless(User::where('id', $user)->exists(), 404);
 
-        DB::table('users')->where('id', $user)->update([
+        User::where('id', $user)->update([
             'is_admin' => true,
-            'updated_at' => now(),
         ]);
 
         return response()->json($this->person($user));
@@ -97,8 +97,7 @@ class AdminController extends Controller
 
     private function users(): Collection
     {
-        return DB::table('users')
-            ->leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
+        return User::leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
             ->leftJoin('clubs', 'clubs.id', '=', 'club_user.club_id')
             ->orderBy('users.name')
             ->get(['users.id', 'users.name', 'users.is_admin', 'clubs.name as club_name'])
@@ -108,8 +107,7 @@ class AdminController extends Controller
 
     private function person(int $id): array
     {
-        $user = DB::table('users')
-            ->leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
+        $user = User::leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
             ->leftJoin('clubs', 'clubs.id', '=', 'club_user.club_id')
             ->where('users.id', $id)
             ->first(['users.id', 'users.name', 'users.is_admin', 'clubs.name as club_name']);

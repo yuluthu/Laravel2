@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Event;
+use App\Models\EventRoster;
+use App\Models\Game;
+use App\Models\Team;
 use App\Support\GameClock;
 use App\Support\GameScores;
 use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class BoardController extends Controller
@@ -23,8 +26,8 @@ class BoardController extends Controller
 
     /**
      * @return array{
-     *     tournament_id: int|null,
-     *     tournament: string,
+     *     event_id: int|null,
+     *     event: string,
      *     polled_at: string,
      *     source: string,
      *     teams: array<int, array{id: int, name: string, logo: string|null}>,
@@ -43,13 +46,11 @@ class BoardController extends Controller
     public function payload(bool $roster = false, ?int $userId = null): array
     {
         try {
-            $teams = DB::table('teams')
-                ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
+            $teams = Team::leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
                 ->select('teams.id', 'teams.name', 'clubs.logo')
                 ->orderBy('teams.name')
                 ->get();
-            $latest = DB::table('tournaments')
-                ->orderByDesc('date_start')
+            $latest = Event::orderByDesc('date_start')
                 ->orderByDesc('id')
                 ->first(['id', 'name']);
 
@@ -57,10 +58,9 @@ class BoardController extends Controller
                 return $this->sample();
             }
 
-            $games = DB::table('games')
-                ->select('games.*')
+            $games = Game::select('games.*')
                 ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id')
-                ->where('tournament_id', (string) $latest->id)
+                ->where('event_id', (string) $latest->id)
                 ->where('start_time', '>=', now()->subHour())
                 ->orderBy('start_time')
                 ->limit(8);
@@ -68,8 +68,7 @@ class BoardController extends Controller
             if ($roster) {
                 $teamIds = $userId === null
                     ? collect()
-                    : DB::table('tournament_rosters')
-                        ->where('tournament_id', $latest->id)
+                    : EventRoster::where('event_id', $latest->id)
                         ->where('user_id', $userId)
                         ->pluck('team_id');
 
@@ -82,15 +81,15 @@ class BoardController extends Controller
                 $games = $games->get();
             }
 
-            if (! $roster && $games->isEmpty() && ! DB::table('games')->where('tournament_id', (string) $latest->id)->exists()) {
+            if (! $roster && $games->isEmpty() && ! Game::where('event_id', (string) $latest->id)->exists()) {
                 return $this->sample();
             }
 
             $goals = GameScores::forGames($games->pluck('id'));
 
             return [
-                    'tournament_id' => (int) $latest->id,
-                    'tournament' => $latest->name,
+                    'event_id' => (int) $latest->id,
+                    'event' => $latest->name,
                     'polled_at' => now()->toIso8601String(),
                     'source' => 'database',
                     'teams' => $teams->map(fn ($team) => [
@@ -103,7 +102,7 @@ class BoardController extends Controller
 
                         return [
                             'game_id' => (int) $game->id,
-                            'tournament_id' => (int) $game->tournament_id,
+                            'event_id' => (int) $game->event_id,
                             'group' => 'Fixture',
                             'team_a_id' => (int) $game->team_a_id,
                             'team_b_id' => (int) $game->team_b_id,
@@ -125,8 +124,8 @@ class BoardController extends Controller
 
     /**
      * @return array{
-     *     tournament_id: int|null,
-     *     tournament: string,
+     *     event_id: int|null,
+     *     event: string,
      *     polled_at: string,
      *     source: string,
      *     teams: array<int, array{id: int, name: string, logo: string|null}>,
@@ -145,8 +144,8 @@ class BoardController extends Controller
     private function sample(): array
     {
         return [
-            'tournament_id' => null,
-            'tournament' => 'Harbour Cup',
+            'event_id' => null,
+            'event' => 'Harbour Cup',
             'polled_at' => now()->toIso8601String(),
             'source' => 'sample',
             'teams' => [

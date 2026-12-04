@@ -7,7 +7,7 @@ export type GameClockState = {
     running: boolean;
 };
 
-/** Sent by App\Events\GameUpdated on the tournaments.{id} channel. */
+/** Sent by App\Events\GameUpdated on the events.{id} channel. */
 export type GameUpdate = {
     game_id: number;
     started: boolean;
@@ -28,24 +28,24 @@ export type LiveClock = {
 /** A live game update and the client time it arrived. */
 export type LiveGame = GameUpdate & LiveClock;
 
-/** Listen to a tournament's channel for game changes, and run a callback for each. */
+/** Listen to an event's channel for game changes, and run a callback for each. */
 export function useGameUpdates(
-    tournamentId: number,
+    eventId: number,
     onUpdate: (update: GameUpdate) => void,
 ) {
     useEchoPublic<GameUpdate>(
-        `tournaments.${tournamentId}`,
+        `events.${eventId}`,
         'GameUpdated',
         onUpdate,
-        [tournamentId],
+        [eventId],
     );
 }
 
-/** The latest websocket update for each game in a tournament, by game id. */
-export function useLiveGames(tournamentId: number): Record<number, LiveGame> {
+/** The latest websocket update for each game in an event, by game id. */
+export function useLiveGames(eventId: number): Record<number, LiveGame> {
     const [games, setGames] = useState<Record<number, LiveGame>>({});
 
-    useGameUpdates(tournamentId, (update) =>
+    useGameUpdates(eventId, (update) =>
         setGames((current) => ({
             ...current,
             [update.game_id]: { ...update, since: Date.now() },

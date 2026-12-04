@@ -4,17 +4,17 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\ClubsController;
 use App\Http\Controllers\TeamsController;
-use App\Http\Controllers\TournamentsController;
+use App\Http\Controllers\EventsController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/board', [BoardController::class, 'show']);
 
 Route::get('/clubs', [ClubsController::class, 'index'])->name('api.clubs.index');
 Route::get('/clubs/{club}', [ClubsController::class, 'teams'])->name('api.clubs.show');
-Route::get('/events', [TournamentsController::class, 'index'])->name('api.tournaments.index');
-Route::get('/events/{tournament}', [TournamentsController::class, 'show'])->name('api.tournaments.show');
-Route::get('/events/{tournament}/stats', [TournamentsController::class, 'stats'])->name('api.tournaments.stats');
-Route::get('/events/{tournament}/games/{game}', [TournamentsController::class, 'showGame'])->name('api.tournaments.games.show');
+Route::get('/events', [EventsController::class, 'index'])->name('api.events.index');
+Route::get('/events/{event}', [EventsController::class, 'show'])->name('api.events.show');
+Route::get('/events/{event}/stats', [EventsController::class, 'stats'])->name('api.events.stats');
+Route::get('/events/{event}/games/{game}', [EventsController::class, 'showGame'])->name('api.events.games.show');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/admin', [AdminController::class, 'show'])->name('api.admin');
@@ -29,16 +29,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/teams', [TeamsController::class, 'store'])->name('api.teams.store');
     Route::patch('/teams/{team}', [TeamsController::class, 'update'])->name('api.teams.update');
     Route::delete('/teams/{team}', [TeamsController::class, 'destroy'])->name('api.teams.destroy');
-    Route::post('/events', [TournamentsController::class, 'store'])->name('api.tournaments.store');
-    Route::patch('/events/{tournament}', [TournamentsController::class, 'update'])->name('api.tournaments.update');
-    Route::post('/events/{tournament}/logo', [TournamentsController::class, 'updateLogo'])->name('api.tournaments.logo');
-    Route::post('/events/{tournament}/teams', [TournamentsController::class, 'addTeam'])->name('api.tournaments.teams.store');
-    Route::post('/events/{tournament}/teams/{team}/roster', [TournamentsController::class, 'storeRoster'])->name('api.tournaments.rosters.store');
-    Route::delete('/events/{tournament}/teams/{team}/roster/{user}', [TournamentsController::class, 'destroyRoster'])->name('api.tournaments.rosters.destroy');
-    Route::post('/events/{tournament}/games', [TournamentsController::class, 'storeGame'])->name('api.tournaments.games.store');
-    Route::post('/events/{tournament}/games/{game}/events', [TournamentsController::class, 'storeEvent'])->name('api.tournaments.games.events.store');
-    Route::delete('/events/{tournament}/games/{game}/events/{event}', [TournamentsController::class, 'destroyEvent'])->name('api.tournaments.games.events.destroy');
-    Route::put('/events/{tournament}/games/{game}/clock', [TournamentsController::class, 'updateClock'])->name('api.tournaments.games.clock');
-    Route::patch('/events/{tournament}/games/{game}',[TournamentsController::class, 'updateGame'])->name('api.tournaments.games.update');
-    Route::delete('/events/{tournament}/games/{game}', [TournamentsController::class, 'destroyGame'])->name('api.tournaments.games.destroy');
+    Route::post('/events', [EventsController::class, 'store'])->name('api.events.store');
+    Route::patch('/events/{event}', [EventsController::class, 'update'])->name('api.events.update');
+    Route::post('/events/{event}/logo', [EventsController::class, 'updateLogo'])->name('api.events.logo');
+    Route::post('/events/{event}/teams', [EventsController::class, 'addTeam'])->name('api.events.teams.store');
+    Route::post('/events/{event}/teams/{team}/roster', [EventsController::class, 'storeRoster'])->name('api.events.rosters.store');
+    Route::delete('/events/{event}/teams/{team}/roster/{user}', [EventsController::class, 'destroyRoster'])->name('api.events.rosters.destroy');
+    Route::post('/events/{event}/games', [EventsController::class, 'storeGame'])->name('api.events.games.store');
+    Route::post('/events/{event}/games/{game}/events', [EventsController::class, 'storeGameEvent'])->name('api.events.games.events.store');
+    Route::delete('/events/{event}/games/{game}/events/{gameEvent}', [EventsController::class, 'destroyGameEvent'])->name('api.events.games.events.destroy');
+    Route::put('/events/{event}/games/{game}/clock', [EventsController::class, 'updateClock'])->name('api.events.games.clock');
+    Route::patch('/events/{event}/games/{game}',[EventsController::class, 'updateGame'])->name('api.events.games.update');
+    Route::delete('/events/{event}/games/{game}', [EventsController::class, 'destroyGame'])->name('api.events.games.destroy');
 });

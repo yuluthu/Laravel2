@@ -3,10 +3,10 @@
 namespace Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
-use App\Game;
+use App\Models\Game;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Game>
+ * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Game>
  */
 class GameFactory extends Factory
 {
@@ -19,7 +19,7 @@ class GameFactory extends Factory
     public function definition(): array
     {
         return [
-            'tournament_id' => $this->faker->numberBetween(1, 10),
+            'event_id' => $this->faker->numberBetween(1, 10),
             'team_a_id' => $this->faker->numberBetween(1, 20),
             'team_b_id' => $this->faker->numberBetween(1, 20),
             'start_time' => $this->faker->dateTimeBetween('-1 week', '+1 week'),

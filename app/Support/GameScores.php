@@ -2,7 +2,8 @@
 
 namespace App\Support;
 
-use Illuminate\Database\Query\Builder;
+use App\Models\GameEvent;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class GameScores
@@ -24,7 +25,7 @@ class GameScores
      */
     public static function flagCatcherQuery(): Builder
     {
-        return DB::table('game_events')
+        return GameEvent::query()
             ->select('team_id')
             ->whereColumn('game_events.game_id', 'games.id')
             ->where('type_id', self::FLAG_CATCH)
@@ -54,8 +55,7 @@ class GameScores
 
         $scores = [];
 
-        foreach (DB::table('game_events')
-            ->whereIn('game_id', $ids)
+        foreach (GameEvent::whereIn('game_id', $ids)
             ->whereIn('type_id', array_keys(self::POINTS))
             ->where('reverted', 0)
             ->when($upToEventId !== null, fn ($query) => $query->where('id', '<=', $upToEventId))

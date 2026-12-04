@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode
 import { api, ApiError } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { teams as clubTeams } from '@/routes/clubs';
-import { show as tournamentShow } from '@/routes/tournaments';
+import { show as eventShow } from '@/routes/events';
 
 const themeStyle = {
     '--tl-bg': '#120b12',
@@ -19,7 +19,7 @@ type Counts = {
     users: number;
     clubs: number;
     teams: number;
-    tournaments: number;
+    events: number;
     games: number;
 };
 
@@ -36,7 +36,7 @@ type Club = {
     admin_name: string | null;
 };
 
-type Tournament = {
+type EventInfo = {
     id: number;
     name: string;
     date_start: string;
@@ -70,7 +70,7 @@ export default function AdminIndex() {
     const [counts, setCounts] = useState<Counts | null>(null);
     const [users, setUsers] = useState<Person[]>([]);
     const [clubs, setClubs] = useState<Club[]>([]);
-    const [tournaments, setTournaments] = useState<Tournament[]>([]);
+    const [events, setEvents] = useState<EventInfo[]>([]);
     const [tab, setTab] = useState<(typeof tabs)[number]>('Users');
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
@@ -83,12 +83,12 @@ export default function AdminIndex() {
             counts: Counts;
             users: Person[];
             clubs: Club[];
-            tournaments: Tournament[];
+            events: EventInfo[];
         }>('/api/admin').then((data) => {
             setCounts(data.counts);
             setUsers(data.users);
             setClubs(data.clubs);
-            setTournaments(data.tournaments);
+            setEvents(data.events);
         });
     }, []);
 
@@ -100,8 +100,8 @@ export default function AdminIndex() {
         );
     }
 
-    async function addUser(event: FormEvent) {
-        event.preventDefault();
+    async function addUser(e: FormEvent) {
+        e.preventDefault();
         setSaving(true);
         setFormError(null);
 
@@ -166,7 +166,7 @@ export default function AdminIndex() {
                         <Stat label="Users" value={counts?.users} />
                         <Stat label="Clubs" value={counts?.clubs} />
                         <Stat label="Teams" value={counts?.teams} />
-                        <Stat label="Events" value={counts?.tournaments} />
+                        <Stat label="Events" value={counts?.events} />
                         <Stat label="Games" value={counts?.games} />
                     </dl>
 
@@ -200,8 +200,8 @@ export default function AdminIndex() {
                             >
                                 <input
                                     value={name}
-                                    onChange={(event) =>
-                                        setName(event.target.value)
+                                    onChange={(e) =>
+                                        setName(e.target.value)
                                     }
                                     placeholder="Name"
                                     required
@@ -210,8 +210,8 @@ export default function AdminIndex() {
                                 <input
                                     type="email"
                                     value={email}
-                                    onChange={(event) =>
-                                        setEmail(event.target.value)
+                                    onChange={(e) =>
+                                        setEmail(e.target.value)
                                     }
                                     placeholder="Email address (optional)"
                                     className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
@@ -280,20 +280,20 @@ export default function AdminIndex() {
                     )}
                     {tab === 'Events' && (
                         <Panel title="Events">
-                            {tournaments.map((tournament) => (
-                                <li key={tournament.id} className="py-3">
+                            {events.map((event) => (
+                                <li key={event.id} className="py-3">
                                     <Link
-                                        href={tournamentShow(tournament.id)}
+                                        href={eventShow(event.id)}
                                         className="hover:text-[var(--tl-primary)]"
                                     >
-                                        {tournament.name}
+                                        {event.name}
                                     </Link>
                                     <p className="text-sm text-[var(--tl-faded)]">
-                                        {formatDate(tournament.date_start)}
+                                        {formatDate(event.date_start)}
                                         <span className="mx-2 text-[var(--tl-dark)]">
                                             –
                                         </span>
-                                        {formatDate(tournament.date_end)}
+                                        {formatDate(event.date_end)}
                                     </p>
                                 </li>
                             ))}

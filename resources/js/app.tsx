@@ -19,9 +19,9 @@ createInertiaApp({
             case name === 'welcome':
             case name === 'dashboard':
             case name === 'clubs/index':
-            case name === 'tournaments/index':
-            case name === 'tournaments/show':
-            case name === 'tournaments/game':
+            case name === 'events/index':
+            case name === 'events/show':
+            case name === 'events/game':
             case name === 'clubs/teams':
             case name === 'teams/index':
             case name === 'admin/index':

@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Http\Requests\Tournaments;
+namespace App\Http\Requests\Events;
 
 use Illuminate\Foundation\Http\FormRequest;
 
-class BaseTournamentRequest extends FormRequest
+class BaseEventRequest extends FormRequest
 {
     public const REQUEST_TYPE = null;
 
@@ -21,7 +21,7 @@ class BaseTournamentRequest extends FormRequest
             'data.name' => [
                 'required',
                 'between:5,255',
-                'unique:tournaments,name',
+                'unique:events,name',
             ],
         ];
     }
@@ -29,8 +29,8 @@ class BaseTournamentRequest extends FormRequest
     public function messages()
     {
         return [
-            'data.name' => 'Another tournament with that name already exists',
-            'data.name.between' => 'Tournament name must be between :min and :max characters',
+            'data.name' => 'Another event with that name already exists',
+            'data.name.between' => 'Event name must be between :min and :max characters',
         ];
     }
 }

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 /**
  * @extends Factory<Goal>
  */
-class MatchEventFactory extends Factory
+class FMatchEventFactory extends Factory
 {
     /**
      * Define the model's default state.

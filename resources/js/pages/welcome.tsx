@@ -9,7 +9,7 @@ import {
 import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
 import Board, { type BoardData } from '@/components/board';
-import { index as tournaments } from '@/routes/tournaments';
+import { index as events } from '@/routes/events';
 import Dashboard from './dashboard';
 
 const theme = {
@@ -86,7 +86,7 @@ export default function Welcome({
                             </p>
                             <div className="mt-8 flex flex-wrap items-center gap-3">
                                 <Link
-                                    href={tournaments()}
+                                    href={events()}
                                     className={`rounded-full bg-[var(--tl-primary)] px-5 py-3 text-sm font-semibold text-[var(--tl-text)] hover:bg-[var(--tl-primary)]`}
                                 >
                                     View Events

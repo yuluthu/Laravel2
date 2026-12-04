@@ -3,6 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Events\GameUpdated;
+use App\Models\ClubUser;
+use App\Models\Event;
+use App\Models\EventRoster;
+use App\Models\EventTeam;
+use App\Models\Game;
+use App\Models\GameEvent;
+use App\Models\Team;
+use App\Models\User;
 use App\Support\GameClock;
 use App\Support\GameScores;
 use App\Support\Logo;
@@ -13,38 +21,36 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
-class TournamentsController extends Controller
+class EventsController extends Controller
 {
     /** Game minute from which a flag catch can be recorded. */
     private const FLAG_CATCH_MINUTE = 20;
 
     public function index(Request $request): JsonResponse
     {
-        $tournaments = DB::table('tournaments')
-            ->orderByDesc('date_start')
+        $events = Event::orderByDesc('date_start')
             ->orderBy('name')
-            ->get(['id', 'name', 'logo', 'tournament_type', 'date_start', 'date_end'])
-            ->map(fn ($tournament) => [
-                'id' => (int) $tournament->id,
-                'name' => $tournament->name,
-                'logo' => Logo::url($tournament->logo),
-                'tournament_type' => (int) $tournament->tournament_type,
-                'date_start' => substr((string) $tournament->date_start, 0, 10),
-                'date_end' => substr((string) $tournament->date_end, 0, 10),
+            ->get(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end'])
+            ->map(fn ($event) => [
+                'id' => (int) $event->id,
+                'name' => $event->name,
+                'logo' => Logo::url($event->logo),
+                'event_type' => (int) $event->event_type,
+                'date_start' => substr((string) $event->date_start, 0, 10),
+                'date_end' => substr((string) $event->date_end, 0, 10),
             ])
             ->values();
 
         return response()->json([
-            'tournaments' => $tournaments,
+            'events' => $events,
             'canCreate' => (bool) $request->user()?->is_admin,
         ]);
     }
 
-    public function show(Request $request, int $tournament): JsonResponse
+    public function show(Request $request, int $event): JsonResponse
     {
-        $record = DB::table('tournaments')
-            ->where('id', $tournament)
-            ->first(['id', 'name', 'logo', 'tournament_type', 'date_start', 'date_end']);
+        $record = Event::where('id', $event)
+            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -53,16 +59,15 @@ class TournamentsController extends Controller
         $canAddTeams = $this->canAddTeams($record->date_start, $request);
         $canAddGames = (bool) $request->user()?->is_admin && $this->hasNotEnded($record->date_end);
 
-        $teams = DB::table('tournament_teams')
-            ->join('teams', 'teams.id', '=', 'tournament_teams.team_id')
+        $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
-            ->where('tournament_teams.tournament_id', $tournament)
+            ->where('event_teams.event_id', $event)
             ->orderBy('teams.name')
             ->get([
                 'teams.id',
                 'teams.name',
                 'clubs.name as club_name',
-                'tournament_teams.active',
+                'event_teams.active',
             ])
             ->map(fn ($team) => [
                 'id' => (int) $team->id,
@@ -75,8 +80,7 @@ class TournamentsController extends Controller
         $availableTeams = [];
 
         if ($canAddTeams) {
-            $available = DB::table('teams')
-                ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
+            $available = Team::leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
                 ->orderBy('teams.name');
             $signedUp = $teams->pluck('id');
 
@@ -95,11 +99,11 @@ class TournamentsController extends Controller
         }
 
         return response()->json([
-            'tournament' => [
+            'event' => [
                 'id' => (int) $record->id,
                 'name' => $record->name,
                 'logo' => Logo::url($record->logo),
-                'tournament_type' => (int) $record->tournament_type,
+                'event_type' => (int) $record->event_type,
                 'date_start' => substr((string) $record->date_start, 0, 10),
                 'date_end' => substr((string) $record->date_end, 0, 10),
             ],
@@ -108,23 +112,22 @@ class TournamentsController extends Controller
             'canAddTeams' => $canAddTeams,
             'canAddGames' => $canAddGames,
             'availableTeams' => $availableTeams,
-            'games' => $this->gamesFor($tournament),
-            'rosters' => $this->rostersFor($request, $tournament),
+            'games' => $this->gamesFor($event),
+            'rosters' => $this->rostersFor($request, $event),
         ]);
     }
 
-    public function stats(int $tournament): JsonResponse
+    public function stats(int $event): JsonResponse
     {
-        $record = DB::table('tournaments')->where('id', $tournament)->first(['id']);
+        $record = Event::where('id', $event)->first(['id']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
         }
 
-        $teams = DB::table('tournament_teams')
-            ->join('teams', 'teams.id', '=', 'tournament_teams.team_id')
+        $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
-            ->where('tournament_teams.tournament_id', $tournament)
+            ->where('event_teams.event_id', $event)
             ->orderBy('teams.name')
             ->get(['teams.id', 'teams.name', 'clubs.logo']);
 
@@ -140,8 +143,7 @@ class TournamentsController extends Controller
             ];
         }
 
-        $games = DB::table('games')
-            ->where('tournament_id', (string) $tournament)
+        $games = Game::where('event_id', (string) $event)
             ->get(['id', 'team_a_id', 'team_b_id']);
         $goalCounts = $this->goalCounts($games->pluck('id')->map(fn ($id) => (int) $id)->all());
 
@@ -162,9 +164,8 @@ class TournamentsController extends Controller
             }
         }
 
-        $events = DB::table('game_events')
-            ->join('games', 'games.id', '=', 'game_events.game_id')
-            ->where('games.tournament_id', (string) $tournament)
+        $gameEvents = GameEvent::join('games', 'games.id', '=', 'game_events.game_id')
+            ->where('games.event_id', (string) $event)
             ->where('game_events.reverted', 0)
             ->whereIn('game_events.type_id', [1, 2, 3, 6])
             ->get([
@@ -174,14 +175,14 @@ class TournamentsController extends Controller
 
         $players = [];
 
-        foreach ($events as $event) {
-            $typeId = (int) $event->type_id;
+        foreach ($gameEvents as $gameEvent) {
+            $typeId = (int) $gameEvent->type_id;
 
-            if ($event->player_id === null) {
+            if ($gameEvent->player_id === null) {
                 continue;
             }
 
-            $playerId = (int) $event->player_id;
+            $playerId = (int) $gameEvent->player_id;
 
             if (! isset($players[$playerId])) {
                 $players[$playerId] = [
@@ -206,8 +207,7 @@ class TournamentsController extends Controller
 
         $names = $players === []
             ? collect()
-            : DB::table('users')
-                ->leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
+            : User::leftJoin('club_user', 'club_user.user_id', '=', 'users.id')
                 ->leftJoin('clubs', 'clubs.id', '=', 'club_user.club_id')
                 ->whereIn('users.id', array_keys($players))
                 ->get(['users.id', 'users.name', 'clubs.logo'])
@@ -249,9 +249,9 @@ class TournamentsController extends Controller
         ]);
     }
 
-    public function addTeam(Request $request, int $tournament): JsonResponse
+    public function addTeam(Request $request, int $event): JsonResponse
     {
-        $record = DB::table('tournaments')->where('id', $tournament)->first(['id', 'date_start']);
+        $record = Event::where('id', $event)->first(['id', 'date_start']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -272,20 +272,17 @@ class TournamentsController extends Controller
                 'required',
                 'integer',
                 'exists:teams,id',
-                Rule::unique('tournament_teams', 'team_id')->where('tournament_id', $tournament),
+                Rule::unique('event_teams', 'team_id')->where('event_id', $event),
             ],
         ]);
 
-        DB::table('tournament_teams')->insert([
-            'tournament_id' => $tournament,
+        EventTeam::create([
+            'event_id' => $event,
             'team_id' => $data['team_id'],
             'active' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
-        $team = DB::table('teams')
-            ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
+        $team = Team::leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
             ->where('teams.id', $data['team_id'])
             ->first(['teams.id', 'teams.name', 'clubs.name as club_name']);
 
@@ -297,9 +294,9 @@ class TournamentsController extends Controller
         ], 201);
     }
 
-    public function storeRoster(Request $request, int $tournament, int $team): JsonResponse
+    public function storeRoster(Request $request, int $event, int $team): JsonResponse
     {
-        $signedUp = $this->signedUpTeam($tournament, $team);
+        $signedUp = $this->signedUpTeam($event, $team);
 
         if ($signedUp === null) {
             throw new NotFoundHttpException();
@@ -311,7 +308,7 @@ class TournamentsController extends Controller
             'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
 
-        if ($signedUp->club_id === null || ! DB::table('club_user')->where('club_id', $signedUp->club_id)->where('user_id', $data['user_id'])->exists()) {
+        if ($signedUp->club_id === null || ! ClubUser::where('club_id', $signedUp->club_id)->where('user_id', $data['user_id'])->exists()) {
             return response()->json([
                 'errors' => [
                     'user_id' => ['Choose a player from that club.'],
@@ -319,7 +316,7 @@ class TournamentsController extends Controller
             ], 422);
         }
 
-        if (DB::table('tournament_rosters')->where('tournament_id', $tournament)->where('user_id', $data['user_id'])->exists()) {
+        if (EventRoster::where('event_id', $event)->where('user_id', $data['user_id'])->exists()) {
             return response()->json([
                 'errors' => [
                     'user_id' => ['That player is already on a roster for this event.'],
@@ -327,20 +324,18 @@ class TournamentsController extends Controller
             ], 422);
         }
 
-        DB::table('tournament_rosters')->insert([
-            'tournament_id' => $tournament,
+        EventRoster::create([
+            'event_id' => $event,
             'team_id' => $team,
             'user_id' => (int) $data['user_id'],
-            'created_at' => now(),
-            'updated_at' => now(),
         ]);
 
-        return response()->json($this->rostersFor($request, $tournament), 201);
+        return response()->json($this->rostersFor($request, $event), 201);
     }
 
-    public function destroyRoster(Request $request, int $tournament, int $team, int $user): JsonResponse
+    public function destroyRoster(Request $request, int $event, int $team, int $user): JsonResponse
     {
-        $signedUp = $this->signedUpTeam($tournament, $team);
+        $signedUp = $this->signedUpTeam($event, $team);
 
         if ($signedUp === null) {
             throw new NotFoundHttpException();
@@ -348,15 +343,14 @@ class TournamentsController extends Controller
 
         abort_unless($this->canManageRoster($request->user(), $signedUp->admin_id === null ? null : (int) $signedUp->admin_id), 403);
 
-        $removed = DB::table('tournament_rosters')
-            ->where('tournament_id', $tournament)
+        $removed = EventRoster::where('event_id', $event)
             ->where('team_id', $team)
             ->where('user_id', $user)
             ->delete();
 
         abort_unless($removed > 0, 404);
 
-        return response()->json($this->rostersFor($request, $tournament));
+        return response()->json($this->rostersFor($request, $event));
     }
 
     public function store(Request $request): JsonResponse
@@ -364,38 +358,36 @@ class TournamentsController extends Controller
         abort_unless($request->user()?->is_admin, 403);
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'between:5,255', 'unique:tournaments,name'],
-            'tournament_type' => ['required', 'integer', Rule::in([1, 2, 3])],
+            'name' => ['required', 'string', 'between:5,255', 'unique:events,name'],
+            'event_type' => ['required', 'integer', Rule::in([1, 2, 3])],
             'date_start' => ['required', 'date'],
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
             'logo' => Logo::rules(),
         ]);
 
-        $logo = Logo::store($request, 'tournaments');
+        $logo = Logo::store($request, 'events');
 
-        $id = DB::table('tournaments')->insertGetId([
+        $id = Event::create([
             'name' => $data['name'],
             'logo' => $logo,
-            'tournament_type' => (int) $data['tournament_type'],
+            'event_type' => (int) $data['event_type'],
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        ])->id;
 
         return response()->json([
             'id' => $id,
             'name' => $data['name'],
             'logo' => Logo::url($logo),
-            'tournament_type' => (int) $data['tournament_type'],
+            'event_type' => (int) $data['event_type'],
             'date_start' => substr((string) $data['date_start'], 0, 10),
             'date_end' => substr((string) $data['date_end'], 0, 10),
         ], 201);
     }
 
-    public function update(Request $request, int $tournament): JsonResponse
+    public function update(Request $request, int $event): JsonResponse
     {
-        $record = DB::table('tournaments')->where('id', $tournament)->first(['id', 'logo']);
+        $record = Event::where('id', $event)->first(['id', 'logo']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -408,29 +400,28 @@ class TournamentsController extends Controller
                 'required',
                 'string',
                 'between:5,255',
-                Rule::unique('tournaments', 'name')->ignore($tournament),
+                Rule::unique('events', 'name')->ignore($event),
             ],
-            'tournament_type' => ['required', 'integer', Rule::in([1, 2, 3])],
+            'event_type' => ['required', 'integer', Rule::in([1, 2, 3])],
             'date_start' => ['required', 'date'],
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
             'logo' => Logo::rules(),
         ]);
 
-        DB::table('tournaments')->where('id', $tournament)->update([
+        Event::where('id', $event)->update([
             'name' => $data['name'],
-            'logo' => Logo::replace($request, 'tournaments', $record->logo),
-            'tournament_type' => (int) $data['tournament_type'],
+            'logo' => Logo::replace($request, 'events', $record->logo),
+            'event_type' => (int) $data['event_type'],
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
-            'updated_at' => now(),
         ]);
 
         return response()->json(null, 204);
     }
 
-    public function updateLogo(Request $request, int $tournament): JsonResponse
+    public function updateLogo(Request $request, int $event): JsonResponse
     {
-        $record = DB::table('tournaments')->where('id', $tournament)->first(['id', 'logo']);
+        $record = Event::where('id', $event)->first(['id', 'logo']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -442,11 +433,10 @@ class TournamentsController extends Controller
             'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:2048'],
         ]);
 
-        $logo = Logo::replace($request, 'tournaments', $record->logo);
+        $logo = Logo::replace($request, 'events', $record->logo);
 
-        DB::table('tournaments')->where('id', $tournament)->update([
+        Event::where('id', $event)->update([
             'logo' => $logo,
-            'updated_at' => now(),
         ]);
 
         return response()->json([
@@ -454,39 +444,38 @@ class TournamentsController extends Controller
         ]);
     }
 
-    public function showGame(Request $request, int $tournament, int $game): JsonResponse
+    public function showGame(Request $request, int $event, int $game): JsonResponse
     {
         $record = $this->gameQuery()
             ->where('games.id', $game)
-            ->where('games.tournament_id', (string) $tournament)
+            ->where('games.event_id', (string) $event)
             ->first();
 
         if ($record === null) {
             throw new NotFoundHttpException();
         }
 
-        $name = DB::table('tournaments')->where('id', $tournament)->value('name');
+        $name = Event::where('id', $event)->value('name');
 
         return response()->json([
-            'tournament' => [
-                'id' => $tournament,
+            'event' => [
+                'id' => $event,
                 'name' => $name,
             ],
             'game' => $this->gamePayload($record),
             'targetScore' => $this->gameOutcome($game)['target'],
             'canEdit' => (bool) $request->user()?->is_admin,
-            'events' => $this->eventsFor($game),
+            'gameEvents' => $this->gameEventsFor($game),
             'players' => $request->user()?->is_admin
-                ? $this->eventPlayers($tournament, (int) $record->team_a_id, (int) $record->team_b_id)
+                ? $this->gamePlayers($event, (int) $record->team_a_id, (int) $record->team_b_id)
                 : [],
         ]);
     }
 
-    public function storeEvent(Request $request, int $tournament, int $game): JsonResponse
+    public function storeGameEvent(Request $request, int $event, int $game): JsonResponse
     {
-        $record = DB::table('games')
-            ->where('id', $game)
-            ->where('tournament_id', (string) $tournament)
+        $record = Game::where('id', $game)
+            ->where('event_id', (string) $event)
             ->first(['id', 'team_a_id', 'team_b_id', 'finished_at']);
 
         if ($record === null) {
@@ -536,7 +525,7 @@ class TournamentsController extends Controller
             $data['player_id'] = null;
         }
 
-        if ($data['player_id'] !== null && ! $this->playerBelongsToTeam($tournament, (int) $data['player_id'], (int) $data['team_id'])) {
+        if ($data['player_id'] !== null && ! $this->playerBelongsToTeam($event, (int) $data['player_id'], (int) $data['team_id'])) {
             return response()->json([
                 'errors' => [
                     'player_id' => ['Choose a player from that team.'],
@@ -545,44 +534,40 @@ class TournamentsController extends Controller
         }
 
         $id = DB::transaction(function () use ($game, $data) {
-            $id = DB::table('game_events')->insertGetId([
+            $id = GameEvent::create([
                 'game_id' => $game,
                 'team_id' => (int) $data['team_id'],
                 'player_id' => $data['player_id'] === null ? null : (int) $data['player_id'],
-                'type_id' => $this->eventTypeId($data['type'], $data['card'] ?? null),
+                'type_id' => $this->gameEventTypeId($data['type'], $data['card'] ?? null),
                 'minute' => (int) $data['minute'],
                 'second' => (int) $data['second'],
                 'reverted' => 0,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            ])->id;
 
             $this->settleGame($game);
 
             return $id;
         });
 
-        $this->broadcastGame($tournament, $game);
+        $this->broadcastGame($event, $game);
 
-        return response()->json($this->findEvent($id), 201);
+        return response()->json($this->findGameEvent($id), 201);
     }
 
-    public function destroyEvent(Request $request, int $tournament, int $game, int $event): JsonResponse
+    public function destroyGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
         abort_unless(
-            DB::table('games')->where('id', $game)->where('tournament_id', (string) $tournament)->exists(),
+            Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
         );
 
-        $removed = DB::transaction(function () use ($game, $event) {
-            $removed = DB::table('game_events')
-                ->where('id', $event)
+        $removed = DB::transaction(function () use ($game, $gameEvent) {
+            $removed = GameEvent::where('id', $gameEvent)
                 ->where('game_id', $game)
                 ->where('reverted', 0)
                 ->update([
                     'reverted' => 1,
-                    'updated_at' => now(),
                 ]);
 
             if ($removed === 0) {
@@ -597,15 +582,14 @@ class TournamentsController extends Controller
 
         abort_unless($removed, 404);
 
-        $this->broadcastGame($tournament, $game);
+        $this->broadcastGame($event, $game);
 
         return response()->json(null, 204);
     }
 
     private function activeFlagCatch(int $game): ?object
     {
-        return DB::table('game_events')
-            ->where('game_id', $game)
+        return GameEvent::where('game_id', $game)
             ->where('type_id', GameScores::FLAG_CATCH)
             ->where('reverted', 0)
             ->orderBy('id')
@@ -627,7 +611,7 @@ class TournamentsController extends Controller
             return ['finished' => false, 'target' => null];
         }
 
-        $teams = DB::table('games')->where('id', $game)->first(['team_a_id', 'team_b_id']);
+        $teams = Game::where('id', $game)->first(['team_a_id', 'team_b_id']);
         $catcher = (int) $catch->team_id;
         $other = $catcher === (int) $teams->team_a_id ? (int) $teams->team_b_id : (int) $teams->team_a_id;
         // shortcut: "score at the catch" means events entered before it, so a goal entered late with an earlier clock time counts after the catch.
@@ -650,19 +634,18 @@ class TournamentsController extends Controller
     private function settleGame(int $game): void
     {
         $finished = $this->gameOutcome($game)['finished'];
-        $stored = DB::table('games')->where('id', $game)->value('finished_at') !== null;
+        $stored = Game::where('id', $game)->value('finished_at') !== null;
 
         if ($finished !== $stored) {
-            DB::table('games')->where('id', $game)->update([
+            Game::where('id', $game)->update([
                 'finished_at' => $finished ? now() : null,
-                'updated_at' => now(),
             ]);
         }
     }
 
-    public function storeGame(Request $request, int $tournament): JsonResponse
+    public function storeGame(Request $request, int $event): JsonResponse
     {
-        $record = DB::table('tournaments')->where('id', $tournament)->first(['id', 'date_end']);
+        $record = Event::where('id', $event)->first(['id', 'date_end']);
 
         if ($record === null) {
             abort(404);
@@ -678,52 +661,49 @@ class TournamentsController extends Controller
             ], 422);
         }
 
-        $data = $this->validatedGame($request, $tournament);
+        $data = $this->validatedGame($request, $event);
 
-        $id = DB::table('games')->insertGetId([
-            'tournament_id' => (string) $tournament,
+        $id = Game::create([
+            'event_id' => (string) $event,
             'team_a_id' => $data['team_a_id'],
             'team_b_id' => $data['team_b_id'],
             'start_time' => $data['start_time'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        ])->id;
 
         return response()->json($this->findGame($id), 201);
     }
 
-    public function updateGame(Request $request, int $tournament, int $game): JsonResponse
+    public function updateGame(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless(DB::table('tournaments')->where('id', $tournament)->exists(), 404);
+        abort_unless(Event::where('id', $event)->exists(), 404);
         abort_unless($request->user()?->is_admin, 403);
         abort_unless(
-            DB::table('games')->where('id', $game)->where('tournament_id', (string) $tournament)->exists(),
+            Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
         );
 
-        if (DB::table('games')->where('id', $game)->whereNotNull('started_at')->exists()) {
+        if (Game::where('id', $game)->whereNotNull('started_at')->exists()) {
             return response()->json([
                 'errors' => ['start_time' => ['This game has started, so it can no longer be edited.']],
             ], 422);
         }
 
-        $data = $this->validatedGame($request, $tournament);
+        $data = $this->validatedGame($request, $event);
 
-        DB::table('games')->where('id', $game)->update([
+        Game::where('id', $game)->update([
             'team_a_id' => $data['team_a_id'],
             'team_b_id' => $data['team_b_id'],
             'start_time' => $data['start_time'],
-            'updated_at' => now(),
         ]);
 
         return response()->json($this->findGame($game));
     }
 
-    public function updateClock(Request $request, int $tournament, int $game): JsonResponse
+    public function updateClock(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
         abort_unless(
-            DB::table('games')->where('id', $game)->where('tournament_id', (string) $tournament)->exists(),
+            Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
         );
 
@@ -732,29 +712,29 @@ class TournamentsController extends Controller
             'running' => ['required', 'boolean'],
         ]);
 
-        DB::table('games')->where('id', $game)->update([
+        Game::where('id', $game)->update([
             'clock_elapsed' => $data['elapsed'],
             'clock_started_ms' => $data['running'] ? GameClock::nowMs() : null,
         ]);
 
         if ($data['running']) {
             // The first start locks the fixture; later starts keep the original time.
-            DB::table('games')->where('id', $game)->whereNull('started_at')->update(['started_at' => now()]);
+            Game::where('id', $game)->whereNull('started_at')->update(['started_at' => now()]);
         }
 
-        $this->broadcastGame($tournament, $game);
+        $this->broadcastGame($event, $game);
 
         return response()->json(null, 204);
     }
 
-    /** Push the game's clock and score to everyone watching the tournament. Call after commit. */
-    private function broadcastGame(int $tournament, int $game): void
+    /** Push the game's clock and score to everyone watching the event. Call after commit. */
+    private function broadcastGame(int $event, int $game): void
     {
-        $row = DB::table('games')->where('id', $game)->first();
+        $row = Game::find($game);
         $scores = GameScores::forGames([$game])[$game] ?? [];
 
         // The change is saved either way; a down websocket server only costs the live update.
-        rescue(fn () => GameUpdated::dispatch($tournament, [
+        rescue(fn () => GameUpdated::dispatch($event, [
             'game_id' => $game,
             'started' => $row->started_at !== null,
             'finished' => $row->finished_at !== null,
@@ -765,13 +745,12 @@ class TournamentsController extends Controller
         ]));
     }
 
-    public function destroyGame(Request $request, int $tournament, int $game): JsonResponse
+    public function destroyGame(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
 
-        $removed = DB::table('games')
-            ->where('id', $game)
-            ->where('tournament_id', (string) $tournament)
+        $removed = Game::where('id', $game)
+            ->where('event_id', (string) $event)
             ->delete();
 
         abort_unless($removed > 0, 404);
@@ -784,12 +763,11 @@ class TournamentsController extends Controller
         return (bool) $request->user()?->is_admin && $this->hasNotStarted($dateStart);
     }
 
-    private function signedUpTeam(int $tournament, int $team): ?object
+    private function signedUpTeam(int $event, int $team): ?object
     {
-        return DB::table('tournament_teams')
-            ->join('teams', 'teams.id', '=', 'tournament_teams.team_id')
+        return EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
-            ->where('tournament_teams.tournament_id', $tournament)
+            ->where('event_teams.event_id', $event)
             ->where('teams.id', $team)
             ->first(['teams.id', 'teams.club_id', 'clubs.admin_id']);
     }
@@ -807,20 +785,18 @@ class TournamentsController extends Controller
         return $adminId !== null && $adminId === (int) $user->id;
     }
 
-    private function rostersFor(Request $request, int $tournament)
+    private function rostersFor(Request $request, int $event)
     {
-        $teams = DB::table('tournament_teams')
-            ->join('teams', 'teams.id', '=', 'tournament_teams.team_id')
+        $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
-            ->where('tournament_teams.tournament_id', $tournament)
+            ->where('event_teams.event_id', $event)
             ->orderBy('teams.name')
             ->get(['teams.id', 'teams.name', 'teams.club_id', 'clubs.name as club_name', 'clubs.logo as club_logo', 'clubs.admin_id']);
 
-        $rosterRows = DB::table('tournament_rosters')
-            ->join('users', 'users.id', '=', 'tournament_rosters.user_id')
-            ->where('tournament_rosters.tournament_id', $tournament)
+        $rosterRows = EventRoster::join('users', 'users.id', '=', 'event_rosters.user_id')
+            ->where('event_rosters.event_id', $event)
             ->orderBy('users.name')
-            ->get(['tournament_rosters.team_id', 'users.id', 'users.name']);
+            ->get(['event_rosters.team_id', 'users.id', 'users.name']);
 
         $playersByTeam = [];
         $taken = [];
@@ -837,8 +813,7 @@ class TournamentsController extends Controller
         $clubIds = $teams->pluck('club_id')->filter()->unique()->values()->all();
 
         if ($clubIds !== []) {
-            foreach (DB::table('club_user')
-                ->join('users', 'users.id', '=', 'club_user.user_id')
+            foreach (ClubUser::join('users', 'users.id', '=', 'club_user.user_id')
                 ->whereIn('club_user.club_id', $clubIds)
                 ->orderBy('users.name')
                 ->get(['club_user.club_id', 'users.id', 'users.name']) as $member) {
@@ -892,9 +867,9 @@ class TournamentsController extends Controller
     /**
      * @return array{team_a_id: int, team_b_id: int, start_time: string}
      */
-    private function validatedGame(Request $request, int $tournament): array
+    private function validatedGame(Request $request, int $event): array
     {
-        $signedUp = Rule::exists('tournament_teams', 'team_id')->where('tournament_id', $tournament);
+        $signedUp = Rule::exists('event_teams', 'team_id')->where('event_id', $event);
         $data = $request->validate([
             'team_a_id' => ['required', 'integer', 'different:team_b_id', $signedUp],
             'team_b_id' => ['required', 'integer', 'different:team_a_id', $signedUp],
@@ -908,27 +883,27 @@ class TournamentsController extends Controller
         ];
     }
 
-    private function eventsFor(int $game)
+    private function gameEventsFor(int $game)
     {
-        return $this->eventQuery()
+        return $this->gameEventQuery()
             ->where('game_events.game_id', $game)
             ->where('game_events.reverted', 0)
             ->orderBy('game_events.minute')
             ->orderBy('game_events.second')
             ->orderBy('game_events.id')
             ->get()
-            ->map(fn ($event) => $this->eventPayload($event))
+            ->map(fn ($gameEvent) => $this->gameEventPayload($gameEvent))
             ->values();
     }
 
-    private function findEvent(int $event): array
+    private function findGameEvent(int $gameEvent): array
     {
-        return $this->eventPayload($this->eventQuery()->where('game_events.id', $event)->first());
+        return $this->gameEventPayload($this->gameEventQuery()->where('game_events.id', $gameEvent)->first());
     }
 
-    private function eventQuery()
+    private function gameEventQuery()
     {
-        return DB::table('game_events')
+        return GameEvent::query()
             ->join('teams', 'teams.id', '=', 'game_events.team_id')
             ->leftJoin('users', 'users.id', '=', 'game_events.player_id')
             ->select([
@@ -947,29 +922,29 @@ class TournamentsController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function eventPayload(object $event): array
+    private function gameEventPayload(object $gameEvent): array
     {
-        $kind = $this->eventKind((int) $event->type_id);
+        $kind = $this->gameEventKind((int) $gameEvent->type_id);
 
         return [
-            'id' => (int) $event->id,
+            'id' => (int) $gameEvent->id,
             'type' => $kind['type'],
             'card' => $kind['card'],
-            'team_id' => (int) $event->team_id,
-            'team_name' => $event->team_name,
-            'player_id' => $event->player_id === null ? null : (int) $event->player_id,
-            'player_name' => $event->player_name,
-            'minute' => (int) $event->minute,
-            'second' => (int) $event->second,
+            'team_id' => (int) $gameEvent->team_id,
+            'team_name' => $gameEvent->team_name,
+            'player_id' => $gameEvent->player_id === null ? null : (int) $gameEvent->player_id,
+            'player_name' => $gameEvent->player_name,
+            'minute' => (int) $gameEvent->minute,
+            'second' => (int) $gameEvent->second,
             // When the event was entered, as an ISO timestamp the browser can
             // show in the viewer's local time.
-            'recorded_at' => $event->created_at === null
+            'recorded_at' => $gameEvent->created_at === null
                 ? null
-                : Carbon::parse($event->created_at, config('app.timezone'))->toIso8601String(),
+                : Carbon::parse($gameEvent->created_at, config('app.timezone'))->toIso8601String(),
         ];
     }
 
-    private function eventTypeId(string $type, ?string $card): int
+    private function gameEventTypeId(string $type, ?string $card): int
     {
         return match ($type) {
             'goal' => 1,
@@ -986,7 +961,7 @@ class TournamentsController extends Controller
     /**
      * @return array{type: string, card: string|null}
      */
-    private function eventKind(int $typeId): array
+    private function gameEventKind(int $typeId): array
     {
         return match ($typeId) {
             1 => ['type' => 'goal', 'card' => null],
@@ -998,14 +973,13 @@ class TournamentsController extends Controller
         };
     }
 
-    private function eventPlayers(int $tournament, int $teamA, int $teamB)
+    private function gamePlayers(int $event, int $teamA, int $teamB)
     {
-        return DB::table('tournament_rosters')
-            ->join('users', 'users.id', '=', 'tournament_rosters.user_id')
-            ->where('tournament_rosters.tournament_id', $tournament)
-            ->whereIn('tournament_rosters.team_id', [$teamA, $teamB])
+        return EventRoster::join('users', 'users.id', '=', 'event_rosters.user_id')
+            ->where('event_rosters.event_id', $event)
+            ->whereIn('event_rosters.team_id', [$teamA, $teamB])
             ->orderBy('users.name')
-            ->get(['users.id', 'users.name', 'tournament_rosters.team_id'])
+            ->get(['users.id', 'users.name', 'event_rosters.team_id'])
             ->map(fn ($player) => [
                 'id' => (int) $player->id,
                 'name' => $player->name,
@@ -1014,19 +988,18 @@ class TournamentsController extends Controller
             ->values();
     }
 
-    private function playerBelongsToTeam(int $tournament, int $player, int $team): bool
+    private function playerBelongsToTeam(int $event, int $player, int $team): bool
     {
-        return DB::table('tournament_rosters')
-            ->where('tournament_id', $tournament)
+        return EventRoster::where('event_id', $event)
             ->where('team_id', $team)
             ->where('user_id', $player)
             ->exists();
     }
 
-    private function gamesFor(int $tournament)
+    private function gamesFor(int $event)
     {
         $games = $this->gameQuery()
-            ->where('games.tournament_id', (string) $tournament)
+            ->where('games.event_id', (string) $event)
             ->orderBy('games.start_time')
             ->orderBy('games.id')
             ->get();
@@ -1057,7 +1030,7 @@ class TournamentsController extends Controller
 
     private function gameQuery()
     {
-        return DB::table('games')
+        return Game::query()
             ->join('teams as team_a', 'team_a.id', '=', 'games.team_a_id')
             ->join('teams as team_b', 'team_b.id', '=', 'games.team_b_id')
             ->leftJoin('clubs as club_a', 'club_a.id', '=', 'team_a.club_id')

@@ -2,6 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Club;
+use App\Models\EventRoster;
+use App\Models\EventTeam;
+use App\Models\Game;
+use App\Models\Team;
 use App\Support\ClubAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,10 +22,10 @@ class TeamsController extends Controller
 
         $clubIds = $user->is_admin
             ? null
-            : DB::table('clubs')->where('admin_id', $user->id)->pluck('id');
+            : Club::where('admin_id', $user->id)->pluck('id');
 
-        $clubs = DB::table('clubs')->orderBy('name');
-        $teams = DB::table('teams')->orderBy('name');
+        $clubs = Club::orderBy('name');
+        $teams = Team::orderBy('name');
 
         if ($clubIds !== null) {
             $clubs->whereIn('id', $clubIds);
@@ -55,12 +60,10 @@ class TeamsController extends Controller
 
         abort_unless(ClubAccess::allows($request->user(), (int) $data['club_id']), 403);
 
-        $id = DB::table('teams')->insertGetId([
+        $id = Team::create([
             'name' => $data['name'],
             'club_id' => $data['club_id'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        ])->id;
 
         return response()->json([
             'id' => $id,
@@ -71,7 +74,7 @@ class TeamsController extends Controller
 
     public function update(Request $request, int $team): JsonResponse
     {
-        $existing = DB::table('teams')->where('id', $team)->first(['club_id']);
+        $existing = Team::where('id', $team)->first(['club_id']);
         abort_unless($existing !== null, 404);
         abort_unless(ClubAccess::allows($request->user(), (int) $existing->club_id), 403);
 
@@ -87,10 +90,9 @@ class TeamsController extends Controller
 
         abort_unless(ClubAccess::allows($request->user(), (int) $data['club_id']), 403);
 
-        DB::table('teams')->where('id', $team)->update([
+        Team::where('id', $team)->update([
             'name' => $data['name'],
             'club_id' => $data['club_id'],
-            'updated_at' => now(),
         ]);
 
         return response()->json(null, 204);
@@ -98,12 +100,11 @@ class TeamsController extends Controller
 
     public function destroy(Request $request, int $team): JsonResponse
     {
-        $existing = DB::table('teams')->where('id', $team)->first(['club_id']);
+        $existing = Team::where('id', $team)->first(['club_id']);
         abort_unless($existing !== null, 404);
         abort_unless(ClubAccess::allows($request->user(), (int) $existing->club_id), 403);
 
-        $inUse = DB::table('games')
-            ->where('team_a_id', $team)
+        $inUse = Game::where('team_a_id', $team)
             ->orWhere('team_b_id', $team)
             ->exists();
 
@@ -116,9 +117,9 @@ class TeamsController extends Controller
         }
 
         DB::transaction(function () use ($team) {
-            DB::table('tournament_rosters')->where('team_id', $team)->delete();
-            DB::table('tournament_teams')->where('team_id', $team)->delete();
-            DB::table('teams')->where('id', $team)->delete();
+            EventRoster::where('team_id', $team)->delete();
+            EventTeam::where('team_id', $team)->delete();
+            Team::where('id', $team)->delete();
         });
 
         return response()->json(null, 204);

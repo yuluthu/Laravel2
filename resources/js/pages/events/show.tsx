@@ -9,13 +9,10 @@ import {
 } from '@/components/game-clock';
 import type { GameClockState, LiveClock } from '@/components/game-clock';
 import InputError from '@/components/input-error';
-import { flagMark } from '@/lib/flag-catch';
 import { Spinner } from '@/components/ui/spinner';
-import {
-    tournamentTypeLabel,
-    tournamentTypeOptions,
-} from '@/lib/tournament-types';
-import { index as tournaments } from '@/routes/tournaments';
+import { eventTypeLabel, eventTypeOptions } from '@/lib/event-types';
+import { flagMark } from '@/lib/flag-catch';
+import { index as events } from '@/routes/events';
 
 const themeStyle = {
     '--tl-bg': '#120b12',
@@ -27,11 +24,11 @@ const themeStyle = {
     '--tl-highlight': '#5c375c',
 } as CSSProperties;
 
-type Tournament = {
+type EventInfo = {
     id: number;
     name: string;
     logo: string | null;
-    tournament_type: number;
+    event_type: number;
     date_start: string;
     date_end: string;
 };
@@ -87,7 +84,7 @@ type StatTeam = {
     conceded: number;
 };
 
-type TournamentStats = {
+type EventStats = {
     players: StatPlayer[];
     teams: StatTeam[];
 };
@@ -159,12 +156,12 @@ function defaultGameStart(dateStart: string): string {
     return `${date}T09:00`;
 }
 
-export default function TournamentShow({
-    tournamentId,
+export default function EventShow({
+    eventId,
 }: {
-    tournamentId: number;
+    eventId: number;
 }) {
-    const [tournament, setTournament] = useState<Tournament | null>(null);
+    const [event, setEvent] = useState<EventInfo | null>(null);
     const [teams, setTeams] = useState<SignedUpTeam[]>([]);
     const [canEdit, setCanEdit] = useState(false);
     const [canAddTeams, setCanAddTeams] = useState(false);
@@ -176,7 +173,7 @@ export default function TournamentShow({
     const [logoKey, setLogoKey] = useState(0);
     const details = useForm({
         name: '',
-        tournament_type: '1',
+        event_type: '1',
         date_start: '',
         date_end: '',
         logo: '',
@@ -184,10 +181,10 @@ export default function TournamentShow({
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
     const [games, setGames] = useState<Game[]>([]);
     const [gamesLoadedAt, setGamesLoadedAt] = useState(0);
-    const liveGames = useLiveGames(tournamentId);
+    const liveGames = useLiveGames(eventId);
     const [rosters, setRosters] = useState<Roster[]>([]);
-    const [stats, setStats] = useState<TournamentStats | null>(null);
-    const [tab, setTab] = useState<'tournament' | 'rosters' | 'stats'>('tournament');
+    const [stats, setStats] = useState<EventStats | null>(null);
+    const [tab, setTab] = useState<'event' | 'rosters' | 'stats'>('event');
     const [saving, setSaving] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
     const [gameStartOverride, setGameStartOverride] = useState<string | null>(
@@ -213,9 +210,9 @@ export default function TournamentShow({
         return () => URL.revokeObjectURL(preview);
     }, [logo]);
 
-    function loadTournament() {
+    function loadEvent() {
         return api<{
-            tournament: Tournament;
+            event: EventInfo;
             teams: SignedUpTeam[];
             canEdit: boolean;
             canAddTeams: boolean;
@@ -223,8 +220,8 @@ export default function TournamentShow({
             availableTeams: AvailableTeam[];
             games: Game[];
             rosters: Roster[];
-        }>(`/api/events/${tournamentId}`).then((data) => {
-            setTournament(data.tournament);
+        }>(`/api/events/${eventId}`).then((data) => {
+            setEvent(data.event);
             setTeams(data.teams);
             setCanEdit(data.canEdit);
             setCanAddTeams(data.canAddTeams);
@@ -239,32 +236,32 @@ export default function TournamentShow({
 
     const gameStartValue =
         gameStartOverride ??
-        (tournament ? defaultGameStart(tournament.date_start) : '');
+        (event ? defaultGameStart(event.date_start) : '');
 
     useEffect(() => {
         if (tab !== 'stats') {
             return;
         }
 
-        api<TournamentStats>(`/api/events/${tournamentId}/stats`).then(
+        api<EventStats>(`/api/events/${eventId}/stats`).then(
             setStats,
         );
-    }, [tab, tournamentId]);
+    }, [tab, eventId]);
 
     useEffect(() => {
-        loadTournament();
-        // Reload fills the team select after the tournament is fetched.
+        loadEvent();
+        // Reload fills the team select after the event is fetched.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tournamentId]);
+    }, [eventId]);
 
-    async function addTeam(event: FormEvent) {
-        event.preventDefault();
+    async function addTeam(e: FormEvent) {
+        e.preventDefault();
         add.clearErrors();
         setSaving(true);
 
         try {
             const created = await api<SignedUpTeam>(
-                `/api/events/${tournamentId}/teams`,
+                `/api/events/${eventId}/teams`,
                 {
                     method: 'POST',
                     body: add.data,
@@ -279,7 +276,7 @@ export default function TournamentShow({
                 current.filter((team) => team.id !== created.id),
             );
             add.setData('team_id', '');
-            await loadTournament();
+            await loadEvent();
         } catch (error) {
             if (error instanceof ApiError) {
                 for (const [field, message] of Object.entries(error.errors)) {
@@ -297,14 +294,14 @@ export default function TournamentShow({
         );
     }
 
-    async function createGame(event: FormEvent) {
-        event.preventDefault();
+    async function createGame(e: FormEvent) {
+        e.preventDefault();
         gameForm.clearErrors();
         setSavingGame(true);
 
         try {
             const created = await api<Game>(
-                `/api/events/${tournamentId}/games`,
+                `/api/events/${eventId}/games`,
                 {
                     method: 'POST',
                     body: {
@@ -332,15 +329,15 @@ export default function TournamentShow({
     }
 
     function startEdit() {
-        if (!tournament) {
+        if (!event) {
             return;
         }
 
         details.setData({
-            name: tournament.name,
-            tournament_type: String(tournament.tournament_type),
-            date_start: tournament.date_start,
-            date_end: tournament.date_end,
+            name: event.name,
+            event_type: String(event.event_type),
+            date_start: event.date_start,
+            date_end: event.date_end,
             logo: '',
         });
         details.clearErrors();
@@ -356,28 +353,28 @@ export default function TournamentShow({
         setEditing(false);
     }
 
-    async function saveTournament(event: FormEvent) {
-        event.preventDefault();
+    async function saveEvent(e: FormEvent) {
+        e.preventDefault();
         details.clearErrors();
         setSavingDetails(true);
 
         try {
             const body = new FormData();
             body.append('name', details.data.name);
-            body.append('tournament_type', details.data.tournament_type);
+            body.append('event_type', details.data.event_type);
             body.append('date_start', details.data.date_start);
             body.append('date_end', details.data.date_end);
             if (logo) {
                 body.append('logo', logo);
             }
 
-            await api(`/api/events/${tournamentId}`, {
+            await api(`/api/events/${eventId}`, {
                 method: 'PATCH',
                 body,
             });
             setLogo(null);
             setLogoKey((key) => key + 1);
-            await loadTournament();
+            await loadEvent();
             setEditing(false);
         } catch (error) {
             if (error instanceof ApiError) {
@@ -392,7 +389,7 @@ export default function TournamentShow({
 
     return (
         <>
-            <Head title={tournament?.name ?? 'Tournament'} />
+            <Head title={event?.name ?? 'Event'} />
             <div
                 className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
                 style={themeStyle}
@@ -400,24 +397,24 @@ export default function TournamentShow({
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <Link
-                        href={tournaments()}
+                        href={events()}
                         className="text-sm text-[var(--tl-primary)] hover:text-white"
                     >
                         All events
                     </Link>
-                    {tournament && (
+                    {event && (
                         <>
                     <h1 className="mt-2 text-4xl font-semibold tracking-tight">
-                        {tournament.name}
+                        {event.name}
                     </h1>
                     <div className="mt-8 flex gap-2" role="tablist">
                         <button
                             type="button"
                             role="tab"
-                            aria-selected={tab === 'tournament'}
-                            onClick={() => setTab('tournament')}
+                            aria-selected={tab === 'event'}
+                            onClick={() => setTab('event')}
                             className={
-                                tab === 'tournament'
+                                tab === 'event'
                                     ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
                                     : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
                             }
@@ -453,7 +450,7 @@ export default function TournamentShow({
                     </div>
                     {tab === 'rosters' ? (
                         <Rosters
-                            tournamentId={tournamentId}
+                            eventId={eventId}
                             rosters={rosters}
                             onChanged={setRosters}
                         />
@@ -476,17 +473,17 @@ export default function TournamentShow({
                                 )}
                             </div>
                             {editing ? (
-                                <form id="tournament-details" onSubmit={saveTournament}>
+                                <form id="event-details" onSubmit={saveEvent}>
                                     <div className="mt-4 grid gap-4 px-6">
                                         <div>
                                             <label className="text-sm text-[var(--tl-faded)]">
                                                 Logo
                                             </label>
-                                            {(logoPreview || tournament.logo) && (
+                                            {(logoPreview || event.logo) && (
                                                 <img
                                                     src={
                                                         logoPreview ??
-                                                        tournament.logo ??
+                                                        event.logo ??
                                                         ''
                                                     }
                                                     alt=""
@@ -498,9 +495,9 @@ export default function TournamentShow({
                                                 type="file"
                                                 accept="image/jpeg,image/png,image/webp,image/gif"
                                                 aria-label="Event logo"
-                                                onChange={(event) =>
+                                                onChange={(e) =>
                                                     setLogo(
-                                                        event.target.files?.[0] ??
+                                                        e.target.files?.[0] ??
                                                             null,
                                                     )
                                                 }
@@ -517,10 +514,10 @@ export default function TournamentShow({
                                             </label>
                                             <input
                                                 value={details.data.name}
-                                                onChange={(event) =>
+                                                onChange={(e) =>
                                                     details.setData(
                                                         'name',
-                                                        event.target.value,
+                                                        e.target.value,
                                                     )
                                                 }
                                                 aria-label="Event name"
@@ -539,17 +536,17 @@ export default function TournamentShow({
                                                 Type
                                             </label>
                                             <select
-                                                value={details.data.tournament_type}
-                                                onChange={(event) =>
+                                                value={details.data.event_type}
+                                                onChange={(e) =>
                                                     details.setData(
-                                                        'tournament_type',
-                                                        event.target.value,
+                                                        'event_type',
+                                                        e.target.value,
                                                     )
                                                 }
                                                 aria-label="Event type"
                                                 className={`${fieldClass} mt-1 w-full`}
                                             >
-                                                {tournamentTypeOptions.map(
+                                                {eventTypeOptions.map(
                                                     (option) => (
                                                         <option
                                                             key={option.value}
@@ -562,7 +559,7 @@ export default function TournamentShow({
                                             </select>
                                             <InputError
                                                 message={
-                                                    details.errors.tournament_type
+                                                    details.errors.event_type
                                                 }
                                                 className="mt-2"
                                             />
@@ -574,10 +571,10 @@ export default function TournamentShow({
                                             <input
                                                 type="date"
                                                 value={details.data.date_start}
-                                                onChange={(event) =>
+                                                onChange={(e) =>
                                                     details.setData(
                                                         'date_start',
-                                                        event.target.value,
+                                                        e.target.value,
                                                     )
                                                 }
                                                 aria-label="Start date"
@@ -596,10 +593,10 @@ export default function TournamentShow({
                                             <input
                                                 type="date"
                                                 value={details.data.date_end}
-                                                onChange={(event) =>
+                                                onChange={(e) =>
                                                     details.setData(
                                                         'date_end',
-                                                        event.target.value,
+                                                        e.target.value,
                                                     )
                                                 }
                                                 aria-label="End date"
@@ -621,7 +618,7 @@ export default function TournamentShow({
                                                 Name
                                             </dt>
                                             <dd className="mt-1 text-lg">
-                                                {tournament.name}
+                                                {event.name}
                                             </dd>
                                         </div>
                                         <div>
@@ -629,8 +626,8 @@ export default function TournamentShow({
                                                 Type
                                             </dt>
                                             <dd className="mt-1 text-lg">
-                                                {tournamentTypeLabel(
-                                                    tournament.tournament_type,
+                                                {eventTypeLabel(
+                                                    event.event_type,
                                                 )}
                                             </dd>
                                         </div>
@@ -640,7 +637,7 @@ export default function TournamentShow({
                                             </dt>
                                             <dd className="mt-1 text-lg">
                                                 {formatDate(
-                                                    tournament.date_start,
+                                                    event.date_start,
                                                 )}
                                             </dd>
                                         </div>
@@ -649,13 +646,13 @@ export default function TournamentShow({
                                                 Ends
                                             </dt>
                                             <dd className="mt-1 text-lg">
-                                                {formatDate(tournament.date_end)}
+                                                {formatDate(event.date_end)}
                                             </dd>
                                         </div>
                                     </dl>
-                                    {tournament.logo && (
+                                    {event.logo && (
                                         <img
-                                            src={tournament.logo}
+                                            src={event.logo}
                                             alt=""
                                             className="size-28 shrink-0 rounded-2xl object-contain sm:size-40"
                                         />
@@ -716,9 +713,9 @@ export default function TournamentShow({
                                                 <input
                                                     type="datetime-local"
                                                     value={gameStartValue}
-                                                    onChange={(event) =>
+                                                    onChange={(e) =>
                                                         setGameStartOverride(
-                                                            event.target.value,
+                                                            e.target.value,
                                                         )
                                                     }
                                                     aria-label="Date and time"
@@ -757,7 +754,7 @@ export default function TournamentShow({
                                                     clockSince={gamesLoadedAt}
                                                     liveClock={liveGames[game.id]}
                                                     teams={teams}
-                                                    tournamentId={tournamentId}
+                                                    eventId={eventId}
                                                     canEdit={canEdit}
                                                     onSaved={(saved) =>
                                                         setGames((current) =>
@@ -791,7 +788,7 @@ export default function TournamentShow({
                                 <div className="flex gap-2 border-t border-white/10 px-6 py-4">
                                     <button
                                         type="submit"
-                                        form="tournament-details"
+                                        form="event-details"
                                         disabled={savingDetails}
                                         className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
                                     >
@@ -818,7 +815,7 @@ export default function TournamentShow({
     );
 }
 
-function Stats({ stats }: { stats: TournamentStats | null }) {
+function Stats({ stats }: { stats: EventStats | null }) {
     const scorers = stats?.players.filter((player) => player.goals > 0) ?? null;
     const yellow = (stats?.players.filter((player) => player.yellow_cards > 0) ?? [])
         .slice()
@@ -993,11 +990,11 @@ function ClubLogo({
 }
 
 function Rosters({
-    tournamentId,
+    eventId,
     rosters,
     onChanged,
 }: {
-    tournamentId: number;
+    eventId: number;
     rosters: Roster[];
     onChanged: (rosters: Roster[]) => void;
 }) {
@@ -1018,7 +1015,7 @@ function Rosters({
                 {rosters.map((roster) => (
                     <RosterCard
                         key={roster.team_id}
-                        tournamentId={tournamentId}
+                        eventId={eventId}
                         roster={roster}
                         onChanged={onChanged}
                     />
@@ -1029,25 +1026,25 @@ function Rosters({
 }
 
 function RosterCard({
-    tournamentId,
+    eventId,
     roster,
     onChanged,
 }: {
-    tournamentId: number;
+    eventId: number;
     roster: Roster;
     onChanged: (rosters: Roster[]) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const form = useForm({ user_id: '' });
 
-    async function addPlayer(event: FormEvent) {
-        event.preventDefault();
+    async function addPlayer(e: FormEvent) {
+        e.preventDefault();
         form.clearErrors();
         setSaving(true);
 
         try {
             const updated = await api<Roster[]>(
-                `/api/events/${tournamentId}/teams/${roster.team_id}/roster`,
+                `/api/events/${eventId}/teams/${roster.team_id}/roster`,
                 { method: 'POST', body: form.data },
             );
             onChanged(updated);
@@ -1065,7 +1062,7 @@ function RosterCard({
 
     async function removePlayer(userId: number) {
         const updated = await api<Roster[]>(
-            `/api/events/${tournamentId}/teams/${roster.team_id}/roster/${userId}`,
+            `/api/events/${eventId}/teams/${roster.team_id}/roster/${userId}`,
             { method: 'DELETE' },
         );
         onChanged(updated);
@@ -1093,8 +1090,8 @@ function RosterCard({
                     <div className="min-w-0">
                         <select
                             value={form.data.user_id}
-                            onChange={(event) =>
-                                form.setData('user_id', event.target.value)
+                            onChange={(e) =>
+                                form.setData('user_id', e.target.value)
                             }
                             aria-label={`Player for ${roster.team_name}`}
                             className={`${selectClass} w-full`}
@@ -1191,7 +1188,7 @@ function GameTile({
     clockSince,
     liveClock,
     teams,
-    tournamentId,
+    eventId,
     canEdit,
     onSaved,
     onRemoved,
@@ -1200,7 +1197,7 @@ function GameTile({
     clockSince: number;
     liveClock: LiveClock | undefined;
     teams: SignedUpTeam[];
-    tournamentId: number;
+    eventId: number;
     canEdit: boolean;
     onSaved: (game: Game) => void;
     onRemoved: () => void;
@@ -1215,14 +1212,14 @@ function GameTile({
     });
     const [date, time] = game.start_time.split('T');
 
-    async function save(event: FormEvent) {
-        event.preventDefault();
+    async function save(e: FormEvent) {
+        e.preventDefault();
         form.clearErrors();
         setSavingGame(true);
 
         try {
             const saved = await api<Game>(
-                `/api/events/${tournamentId}/games/${game.id}`,
+                `/api/events/${eventId}/games/${game.id}`,
                 { method: 'PATCH', body: form.data },
             );
             onSaved(saved);
@@ -1239,7 +1236,7 @@ function GameTile({
     }
 
     async function remove() {
-        await api(`/api/events/${tournamentId}/games/${game.id}`, {
+        await api(`/api/events/${eventId}/games/${game.id}`, {
             method: 'DELETE',
         });
         onRemoved();
@@ -1266,8 +1263,8 @@ function GameTile({
                     <input
                         type="datetime-local"
                         value={form.data.start_time}
-                        onChange={(event) =>
-                            form.setData('start_time', event.target.value)
+                        onChange={(e) =>
+                            form.setData('start_time', e.target.value)
                         }
                         aria-label="Date and time"
                         className={`${selectClass} w-full`}
@@ -1295,7 +1292,7 @@ function GameTile({
             ) : (
                 <>
                     <Link
-                        href={`/events/${tournamentId}/games/${game.id}`}
+                        href={`/events/${eventId}/games/${game.id}`}
                         className="block p-5 hover:bg-white/5"
                     >
                     <div className="flex items-center justify-between gap-3">
@@ -1392,7 +1389,7 @@ function TeamChoice({
         <div>
             <select
                 value={value}
-                onChange={(event) => onChange(event.target.value)}
+                onChange={(e) => onChange(e.target.value)}
                 aria-label={label}
                 className={`${selectClass} w-full`}
                 required

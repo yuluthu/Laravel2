@@ -2,8 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\Club;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
 
 class ClubAccess
 {
@@ -17,6 +17,6 @@ class ClubAccess
             return true;
         }
 
-        return (int) DB::table('clubs')->where('id', $clubId)->value('admin_id') === (int) $user->id;
+        return (int) Club::where('id', $clubId)->value('admin_id') === (int) $user->id;
     }
 }

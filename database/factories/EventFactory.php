@@ -3,14 +3,14 @@
 namespace Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
-use App\Tournament;
+use App\Models\Event;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Tournament>
+ * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Event>
  */
-class TournamentFactory extends Factory
+class EventFactory extends Factory
 {
-    protected $model = Tournament::class;
+    protected $model = Event::class;
     /**
      * Define the model's default state.
      *
@@ -20,7 +20,7 @@ class TournamentFactory extends Factory
     {
         return [
             'name' => '',
-            'tournamentType' => 1,
+            'eventType' => 1,
             'dateStart' => null,
             'dateEnd' => null,
         ];

@@ -4,7 +4,7 @@ import { useState, type CSSProperties } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { dashboard, home, login, logout, register } from '@/routes';
 import { index as clubs } from '@/routes/clubs';
-import { index as tournaments } from '@/routes/tournaments';
+import { index as events } from '@/routes/events';
 import { edit } from '@/routes/profile';
 import type { BreadcrumbItem } from '@/types';
 
@@ -125,7 +125,7 @@ function SiteLinks({
                 Clubs
             </Link>
             <Link
-                href={tournaments()}
+                href={events()}
                 className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
                 onClick={onNavigate}
             >

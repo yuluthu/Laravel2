@@ -16,7 +16,7 @@ export type BoardTeam = {
 export type BoardFixture = {
     // Missing in sample data, which has no game pages to link to.
     game_id?: number;
-    tournament_id?: number;
+    event_id?: number;
     group: string;
     team_a_id: number;
     team_b_id: number;
@@ -31,8 +31,8 @@ export type BoardFixture = {
 
 export type BoardData = {
     // Null for sample data.
-    tournament_id: number | null;
-    tournament: string;
+    event_id: number | null;
+    event: string;
     polled_at: string;
     source: string;
     teams: BoardTeam[];
@@ -44,7 +44,7 @@ type BoardProps = {
     summary?: boolean;
     logos?: boolean;
     roster?: boolean;
-    heading?: 'tournament' | 'weekend';
+    heading?: 'event' | 'weekend';
     className?: string;
 };
 
@@ -58,14 +58,14 @@ export default function Board({
 }: BoardProps) {
     const { board, loadedAt, failed } = useBoardState(initial, roster);
     const connection = useConnection();
-    // Sample data has no tournament; channel 0 never receives anything.
-    const liveGames = useLiveGames(board?.tournament_id ?? 0);
+    // Sample data has no event; channel 0 never receives anything.
+    const liveGames = useLiveGames(board?.event_id ?? 0);
 
     return (
         <div className={className}>
             {summary && (
                 <dl className="mb-8 grid gap-4 sm:grid-cols-3">
-                    <Stat label="Event" value={board?.tournament ?? '—'} />
+                    <Stat label="Event" value={board?.event ?? '—'} />
                     <Stat
                         label="Teams"
                         value={String(board?.teams.length ?? 0)}
@@ -79,13 +79,13 @@ export default function Board({
             <section className="rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-5 shadow-[0_30px_80px_-40px_rgba(200,162,200,0.45)]">
                 <div className="mb-4 flex items-center justify-between gap-3">
                     <div>
-                        {board?.tournament ? (
+                        {board?.event ? (
                             <>
                                 <p className="text-xs tracking-wide text-[var(--tl-text)]">
                                     Latest Event:
                                 </p>
                                 <p className="text-lg font-semibold">
-                                    {board.tournament}
+                                    {board.event}
                                 </p>
                             </>
                         ) : (
@@ -120,10 +120,10 @@ export default function Board({
                                 key={`${fixture.team_a_id}-${fixture.team_b_id}-${fixture.when}`}
                                 className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-[var(--tl-bg)] px-4 py-3 has-[a]:hover:bg-white/5"
                             >
-                                {fixture.game_id && fixture.tournament_id && (
+                                {fixture.game_id && fixture.event_id && (
                                     // Stretched over the whole tile so any part of it opens the game.
                                     <Link
-                                        href={`/events/${fixture.tournament_id}/games/${fixture.game_id}`}
+                                        href={`/events/${fixture.event_id}/games/${fixture.game_id}`}
                                         aria-label={`${teamFor(board?.teams ?? [], fixture.team_a_id).name} vs ${teamFor(board?.teams ?? [], fixture.team_b_id).name}`}
                                         className="absolute inset-0 rounded-2xl"
                                     />

@@ -1,32 +1,15 @@
 <?php
 
-namespace App;
+namespace App\Models;
 
 use Database\Factories\ClubFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[HasFactory]
-#[Fillable(['name', 'club_type', 'active'])]
+#[Fillable(['name', 'logo', 'club_type', 'location', 'active', 'admin_id'])]
 class Club extends Model
 {
+    /** @use HasFactory<ClubFactory> */
     use HasFactory;
-
-    protected $table = 'clubs';
-
-    protected $with = ['teams'];
-
-    /**
-     * Create a new factory instance for the model.
-     */
-    protected static function newFactory()
-    {
-        return ClubFactory::new();
-    }
-
-    public function teams(): HasMany
-    {
-        return $this->hasMany(Team::class, 'clubId');
-    }
 }

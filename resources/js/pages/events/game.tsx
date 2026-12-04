@@ -13,7 +13,7 @@ import {
 import type { GameClockState } from '@/components/game-clock';
 import { Spinner } from '@/components/ui/spinner';
 import { flagMark } from '@/lib/flag-catch';
-import { show as tournamentShow } from '@/routes/tournaments';
+import { show as eventShow } from '@/routes/events';
 
 const themeStyle = {
     '--tl-bg': '#120b12',
@@ -58,22 +58,22 @@ type GameEvent = {
 };
 
 // Points per scoring event. Keep in sync with App\Support\GameScores::POINTS.
-const eventPoints: Partial<Record<GameEvent['type'], number>> = {
+const gameEventPoints: Partial<Record<GameEvent['type'], number>> = {
     goal: 1,
     flag_catch: 3,
 };
 
-function teamScore(events: GameEvent[], teamId: number): number {
-    return events
-        .filter((event) => event.team_id === teamId)
-        .reduce((total, event) => total + (eventPoints[event.type] ?? 0), 0);
+function teamScore(gameEvents: GameEvent[], teamId: number): number {
+    return gameEvents
+        .filter((gameEvent) => gameEvent.team_id === teamId)
+        .reduce((total, gameEvent) => total + (gameEventPoints[gameEvent.type] ?? 0), 0);
 }
 
 function clock(minute: number, second: number): string {
     return `${minute}:${String(second).padStart(2, '0')}`;
 }
 
-/** The game clock, kept on the server so the tournament page and board can show it. */
+/** The game clock, kept on the server so the event page and board can show it. */
 function useStopwatch(url: string, onError: (message: string) => void) {
     const [anchor, setAnchor] = useState({
         clock: { elapsed: 0, running: false } as GameClockState,
@@ -158,51 +158,51 @@ function formatDate(value: string): string {
     return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
 }
 
-function eventLabel(event: GameEvent): string {
-    const team = ` · ${event.team_name}`;
+function gameEventLabel(gameEvent: GameEvent): string {
+    const team = ` · ${gameEvent.team_name}`;
 
-    if (event.type === 'goal') {
+    if (gameEvent.type === 'goal') {
         return `Goal${team}`;
     }
 
-    if (event.type === 'card') {
+    if (gameEvent.type === 'card') {
         const colour =
-            event.card === 'red'
+            gameEvent.card === 'red'
                 ? 'Red card'
-                : event.card === 'blue'
+                : gameEvent.card === 'blue'
                   ? 'Blue card'
                   : 'Yellow card';
 
         return `${colour}${team}`;
     }
 
-    if (event.type === 'flag_catch') {
+    if (gameEvent.type === 'flag_catch') {
         return `Flag catch${team}`;
     }
 
     return `Timeout${team}`;
 }
 
-export default function TournamentGame({
-    tournamentId,
+export default function EventGame({
+    eventId,
     gameId,
 }: {
-    tournamentId: number;
+    eventId: number;
     gameId: number;
 }) {
-    const [tournamentName, setTournamentName] = useState('Event');
+    const [eventName, setEventName] = useState('Event');
     const [game, setGame] = useState<Game | null>(null);
-    const [events, setEvents] = useState<GameEvent[]>([]);
+    const [gameEvents, setGameEvents] = useState<GameEvent[]>([]);
     const [players, setPlayers] = useState<Player[]>([]);
     const [canEdit, setCanEdit] = useState(false);
     const [targetScore, setTargetScore] = useState<number | null>(null);
     const [saving, setSaving] = useState<string | null>(null);
-    const [eventError, setEventError] = useState<string | null>(null);
+    const [pageError, setPageError] = useState<string | null>(null);
     const [playerFor, setPlayerFor] = useState<Record<number, string>>({});
     const [confirmingFlag, setConfirmingFlag] = useState<number | null>(null);
     const stopwatch = useStopwatch(
-        `/api/events/${tournamentId}/games/${gameId}/clock`,
-        setEventError,
+        `/api/events/${eventId}/games/${gameId}/clock`,
+        setPageError,
     );
 
     useEffect(() => {
@@ -217,19 +217,19 @@ export default function TournamentGame({
 
     function loadGame() {
         return api<{
-            tournament: { id: number; name: string };
+            event: { id: number; name: string };
             game: Game;
             targetScore: number | null;
             canEdit: boolean;
-            events: GameEvent[];
+            gameEvents: GameEvent[];
             players: Player[];
-        }>(`/api/events/${tournamentId}/games/${gameId}`).then((data) => {
-            setTournamentName(data.tournament.name);
+        }>(`/api/events/${eventId}/games/${gameId}`).then((data) => {
+            setEventName(data.event.name);
             setGame(data.game);
             stopwatch.load(data.game.clock);
             setTargetScore(data.targetScore);
             setCanEdit(data.canEdit);
-            setEvents(data.events);
+            setGameEvents(data.gameEvents);
             setPlayers(data.players);
 
             return data;
@@ -237,7 +237,7 @@ export default function TournamentGame({
     }
 
     // Follow clock changes made on any scorer's screen, including this one's echo.
-    useGameUpdates(tournamentId, (update) => {
+    useGameUpdates(eventId, (update) => {
         if (update.game_id === gameId) {
             stopwatch.load(update.clock);
             setGame((current) =>
@@ -249,9 +249,9 @@ export default function TournamentGame({
     useEffect(() => {
         loadGame();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tournamentId, gameId]);
+    }, [eventId, gameId]);
 
-    async function recordEvent(
+    async function recordGameEvent(
         teamId: number,
         type: GameEvent['type'],
         card: 'yellow' | 'red' | 'blue' | null = null,
@@ -263,12 +263,12 @@ export default function TournamentGame({
         }
 
         setConfirmingFlag(null);
-        setEventError(null);
+        setPageError(null);
         setSaving(`${teamId}-${type}-${card ?? ''}`);
 
         try {
             await api(
-                `/api/events/${tournamentId}/games/${gameId}/events`,
+                `/api/events/${eventId}/games/${gameId}/events`,
                 {
                     method: 'POST',
                     body: {
@@ -289,7 +289,7 @@ export default function TournamentGame({
                 stopwatch.pause();
             }
         } catch (error) {
-            setEventError(
+            setPageError(
                 error instanceof ApiError && Object.keys(error.errors).length > 0
                     ? Object.values(error.errors).join(' ')
                     : 'That event could not be saved. Please try again.',
@@ -299,9 +299,9 @@ export default function TournamentGame({
         }
     }
 
-    async function removeEvent(eventId: number) {
+    async function removeGameEvent(gameEventId: number) {
         await api(
-            `/api/events/${tournamentId}/games/${gameId}/events/${eventId}`,
+            `/api/events/${eventId}/games/${gameId}/events/${gameEventId}`,
             { method: 'DELETE' },
         );
         // Removing an event can reopen the game or clear the target score.
@@ -317,26 +317,26 @@ export default function TournamentGame({
         }
 
         return (
-            <TeamEventButtons
+            <TeamGameEventButtons
                 side={side}
                 players={players.filter((player) => player.team_id === side.id)}
                 playerId={playerFor[side.id] ?? ''}
                 onPlayerChange={(value) =>
                     setPlayerFor((current) => ({ ...current, [side.id]: value }))
                 }
-                onRecord={(type, card) => recordEvent(side.id, type, card)}
+                onRecord={(type, card) => recordGameEvent(side.id, type, card)}
                 saving={saving}
                 confirmingFlag={confirmingFlag === side.id}
                 flagCatchAvailable={
                     stopwatch.minute >= flagCatchMinute &&
-                    !events.some((item) => item.type === 'flag_catch')
+                    !gameEvents.some((item) => item.type === 'flag_catch')
                 }
             />
         );
     }
 
     // Removed events aren't in the list, so this is the catch that counts.
-    const flagCatchTeamId = events.find(
+    const flagCatchTeamId = gameEvents.find(
         (item) => item.type === 'flag_catch',
     )?.team_id;
 
@@ -350,10 +350,10 @@ export default function TournamentGame({
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <Link
-                        href={tournamentShow(tournamentId)}
+                        href={eventShow(eventId)}
                         className="text-sm text-[var(--tl-primary)] hover:text-white"
                     >
-                        {tournamentName}
+                        {eventName}
                     </Link>
                     {game && (
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
@@ -370,10 +370,10 @@ export default function TournamentGame({
                                 </div>
                                 <div className="shrink-0 pt-4 text-center">
                                     <p className="text-4xl font-semibold tracking-tight">
-                                        {teamScore(events, game.team_a.id)}
+                                        {teamScore(gameEvents, game.team_a.id)}
                                         {flagMark(game.team_a.id, flagCatchTeamId)}
                                         <span className="mx-2 text-[var(--tl-dark)]">–</span>
-                                        {teamScore(events, game.team_b.id)}
+                                        {teamScore(gameEvents, game.team_b.id)}
                                         {flagMark(game.team_b.id, flagCatchTeamId)}
                                     </p>
                                     {/* Scorers get the full clock with controls further down. */}
@@ -410,12 +410,12 @@ export default function TournamentGame({
                                 )}
                                 {game.finished && 'Finished'}
                             </p>
-                            {eventError && (
+                            {pageError && (
                                 <p
                                     role="alert"
                                     className="mx-6 mt-4 rounded-xl border border-red-300/40 px-4 py-2 text-center text-sm text-red-200"
                                 >
-                                    {eventError}
+                                    {pageError}
                                 </p>
                             )}
                             {recording && (
@@ -489,13 +489,13 @@ export default function TournamentGame({
                                     <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                         Match events
                                     </h2>
-                                    {events.length === 0 ? (
+                                    {gameEvents.length === 0 ? (
                                         <p className="mt-4 text-sm text-[var(--tl-faded)]">
                                             No match events yet.
                                         </p>
                                     ) : (
                                         <ul className="mt-4 divide-y divide-white/10">
-                                            {events.map((item) => (
+                                            {gameEvents.map((item) => (
                                                 <li
                                                     key={item.id}
                                                     className="flex items-center justify-between gap-3 py-3"
@@ -504,7 +504,7 @@ export default function TournamentGame({
                                                         <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
                                                             {clock(item.minute, item.second)}
                                                         </span>
-                                                        {eventLabel(item)}
+                                                        {gameEventLabel(item)}
                                                         {item.player_name && (
                                                             <span className="ml-2 text-sm text-[var(--tl-faded)]">
                                                                 {item.player_name}
@@ -514,9 +514,9 @@ export default function TournamentGame({
                                                         <button
                                                             type="button"
                                                             onClick={() =>
-                                                                removeEvent(item.id)
+                                                                removeGameEvent(item.id)
                                                             }
-                                                            aria-label={`Remove ${eventLabel(item)}`}
+                                                            aria-label={`Remove ${gameEventLabel(item)}`}
                                                             title="Remove"
                                                             className="grid size-9 shrink-0 place-items-center rounded-full border border-red-300/40 text-red-200 hover:bg-red-300/10"
                                                         >
@@ -538,10 +538,10 @@ export default function TournamentGame({
 }
 
 // The flag can only be caught once this much game time has passed. Keep in
-// sync with FLAG_CATCH_MINUTE in TournamentsController.
+// sync with FLAG_CATCH_MINUTE in EventsController.
 const flagCatchMinute = 20;
 
-const eventButtons: {
+const gameEventButtons: {
     type: GameEvent['type'];
     card: 'yellow' | 'red' | 'blue' | null;
     label: string;
@@ -590,7 +590,7 @@ const eventButtons: {
     },
 ];
 
-function TeamEventButtons({
+function TeamGameEventButtons({
     side,
     players,
     playerId,
@@ -613,7 +613,7 @@ function TeamEventButtons({
         <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
             <select
                 value={playerId}
-                onChange={(event) => onPlayerChange(event.target.value)}
+                onChange={(e) => onPlayerChange(e.target.value)}
                 aria-label={`${side.name} player`}
                 className={`${fieldClass} w-full`}
             >
@@ -625,7 +625,7 @@ function TeamEventButtons({
                 ))}
             </select>
             <div className="grid grid-cols-2 gap-2">
-                {eventButtons
+                {gameEventButtons
                     .filter(
                         (button) =>
                             button.type !== 'flag_catch' || flagCatchAvailable,

@@ -2,13 +2,13 @@
 
 namespace Database\Factories;
 
-use App\Models\TournamentTeam;
+use App\Models\EventTeam;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * @extends Factory<TournamentTeam>
+ * @extends Factory<EventTeam>
  */
-class TournamentTeamFactory extends Factory
+class EventTeamFactory extends Factory
 {
     /**
      * Define the model's default state.
@@ -18,7 +18,7 @@ class TournamentTeamFactory extends Factory
     public function definition(): array
     {
         return [
-            'tournament_id' => $this->faker->numberBetween(1, 10),
+            'event_id' => $this->faker->numberBetween(1, 10),
             'team_id' => $this->faker->numberBetween(1, 20),
             'active' => $this->faker->boolean(),
         ];
