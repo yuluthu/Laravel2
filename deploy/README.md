@@ -34,7 +34,10 @@ Commands assume Ubuntu or Debian, a user called `deploy` and the app in `/srv/la
    - `APP_KEY`: generate one with `php -r "echo 'base64:'.base64_encode(random_bytes(32)).PHP_EOL;"`
    - `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` from step 4 (`DB_HOST=127.0.0.1` is right)
    - `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`: any random strings
-   - `REVERB_HOST=your-domain`, `REVERB_PORT=443`, `REVERB_SCHEME=https`
+   - `REVERB_HOST=127.0.0.1`, `REVERB_PORT=8080`, `REVERB_SCHEME=http`: the app sends
+     updates straight to Reverb on the server. Browsers use the `VITE_REVERB_*` values
+     from step 8 instead.
+   - `BROADCAST_CONNECTION=reverb`
    - `LOG_LEVEL=warning`
 
 6. **PHP-FPM:** in `/etc/php/8.4/fpm/pool.d/www.conf` set `user = deploy` and `group = deploy`,
@@ -55,7 +58,7 @@ Commands assume Ubuntu or Debian, a user called `deploy` and the app in `/srv/la
    systemctl reload apache2
    certbot --apache -d your-domain
    ```
-   [apache.conf](apache.conf) sends PHP to PHP-FPM and `/app/` and `/apps/` to Reverb.
+   [apache.conf](apache.conf) sends PHP to PHP-FPM and websockets on `/app/` to Reverb.
 
 8. **GitHub:** under Settings > Secrets and variables > Actions, add:
 
