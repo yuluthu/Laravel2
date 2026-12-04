@@ -9,7 +9,7 @@
 #   current          symlink to the live release; Apache serves current/public
 set -euo pipefail
 
-base=$1
+base=${1%/}
 release="$base/releases/$2"
 shared="$base/shared"
 
@@ -27,7 +27,8 @@ rm -rf storage
 ln -s "$shared/storage" storage
 ln -sfn "$shared/.env" .env
 
-php artisan storage:link
+# --force: a re-run job deploys into the same release folder, where the link exists.
+php artisan storage:link --force
 # A failed migration stops here, and the old release stays live.
 php artisan migrate --force
 php artisan optimize
