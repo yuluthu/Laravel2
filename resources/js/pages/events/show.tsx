@@ -92,6 +92,8 @@ type EventStats = {
 type RosterPlayer = {
     id: number;
     name: string;
+    // Only on roster players, not on club members still available to add.
+    shirt_number?: number | null;
 };
 
 type Roster = {
@@ -1035,7 +1037,8 @@ function RosterCard({
     onChanged: (rosters: Roster[]) => void;
 }) {
     const [saving, setSaving] = useState(false);
-    const form = useForm({ user_id: '' });
+    const [numberError, setNumberError] = useState<string | null>(null);
+    const form = useForm({ user_id: '', shirt_number: '' });
 
     async function addPlayer(e: FormEvent) {
         e.preventDefault();
@@ -1048,15 +1051,40 @@ function RosterCard({
                 { method: 'POST', body: form.data },
             );
             onChanged(updated);
-            form.setData('user_id', '');
+            form.reset();
         } catch (error) {
             if (error instanceof ApiError) {
                 for (const [field, message] of Object.entries(error.errors)) {
-                    form.setError(field as 'user_id', message);
+                    form.setError(field as keyof typeof form.data, message);
                 }
             }
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function setShirtNumber(player: RosterPlayer, value: string) {
+        if (value === String(player.shirt_number ?? '')) {
+            return;
+        }
+
+        setNumberError(null);
+
+        try {
+            onChanged(
+                await api<Roster[]>(
+                    `/api/events/${eventId}/teams/${roster.team_id}/roster/${player.id}`,
+                    { method: 'PATCH', body: { shirt_number: value } },
+                ),
+            );
+        } catch (error) {
+            setNumberError(
+                `${player.name}: ${
+                    error instanceof ApiError && error.errors.shirt_number
+                        ? error.errors.shirt_number
+                        : 'the shirt number could not be saved.'
+                }`,
+            );
         }
     }
 
@@ -1114,6 +1142,24 @@ function RosterCard({
                             className="mt-2"
                         />
                     </div>
+                    <div>
+                        <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            value={form.data.shirt_number}
+                            onChange={(e) =>
+                                form.setData('shirt_number', e.target.value)
+                            }
+                            placeholder="Shirt number (optional)"
+                            aria-label={`Shirt number for ${roster.team_name}`}
+                            className={`${fieldClass} w-full`}
+                        />
+                        <InputError
+                            message={form.errors.shirt_number}
+                            className="mt-2"
+                        />
+                    </div>
                     <button
                         type="submit"
                         disabled={saving || form.data.user_id === ''}
@@ -1125,6 +1171,7 @@ function RosterCard({
                 </form>
             )}
             </div>
+            <InputError message={numberError ?? undefined} className="mt-4" />
             {roster.players.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No players on this roster yet.
@@ -1136,7 +1183,30 @@ function RosterCard({
                             key={player.id}
                             className="flex items-center justify-between gap-3 py-3 text-sm"
                         >
-                            <span>{player.name}</span>
+                            <span className="flex items-center gap-3">
+                                {roster.canManage ? (
+                                    <input
+                                        // Keyed on the saved number so a successful save resets the field.
+                                        key={player.shirt_number ?? ''}
+                                        type="number"
+                                        min={0}
+                                        max={99}
+                                        defaultValue={player.shirt_number ?? ''}
+                                        onBlur={(e) =>
+                                            setShirtNumber(player, e.target.value)
+                                        }
+                                        placeholder="#"
+                                        aria-label={`Shirt number for ${player.name}`}
+                                        className={`${fieldClass} w-16`}
+                                    />
+                                ) : (
+                                    <span className="w-8 tabular-nums text-[var(--tl-faded)]">
+                                        {player.shirt_number != null &&
+                                            `#${player.shirt_number}`}
+                                    </span>
+                                )}
+                                {player.name}
+                            </span>
                             {roster.canManage && (
                                 <button
                                     type="button"

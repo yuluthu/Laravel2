@@ -306,6 +306,7 @@ class EventsController extends Controller
 
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
+            'shirt_number' => $this->shirtNumberRules($event, $team),
         ]);
 
         if ($signedUp->club_id === null || ! ClubUser::where('club_id', $signedUp->club_id)->where('user_id', $data['user_id'])->exists()) {
@@ -328,9 +329,50 @@ class EventsController extends Controller
             'event_id' => $event,
             'team_id' => $team,
             'user_id' => (int) $data['user_id'],
+            'shirt_number' => $data['shirt_number'] ?? null,
         ]);
 
         return response()->json($this->rostersFor($request, $event), 201);
+    }
+
+    public function updateRoster(Request $request, int $event, int $team, int $user): JsonResponse
+    {
+        $signedUp = $this->signedUpTeam($event, $team);
+
+        if ($signedUp === null) {
+            throw new NotFoundHttpException();
+        }
+
+        abort_unless($this->canManageRoster($request->user(), $signedUp->admin_id === null ? null : (int) $signedUp->admin_id), 403);
+
+        $entry = EventRoster::where('event_id', $event)
+            ->where('team_id', $team)
+            ->where('user_id', $user);
+
+        abort_unless($entry->exists(), 404);
+
+        $data = $request->validate([
+            'shirt_number' => $this->shirtNumberRules($event, $team, $user),
+        ]);
+
+        $entry->update(['shirt_number' => $data['shirt_number'] ?? null]);
+
+        return response()->json($this->rostersFor($request, $event));
+    }
+
+    /** A shirt number is optional, and unique within a team's roster for the event. */
+    private function shirtNumberRules(int $event, int $team, ?int $user = null): array
+    {
+        return [
+            'nullable',
+            'integer',
+            'min:0',
+            'max:99',
+            Rule::unique('event_rosters', 'shirt_number')
+                ->where('event_id', $event)
+                ->where('team_id', $team)
+                ->ignore($user, 'user_id'),
+        ];
     }
 
     public function destroyRoster(Request $request, int $event, int $team, int $user): JsonResponse
@@ -476,7 +518,7 @@ class EventsController extends Controller
     {
         $record = Game::where('id', $game)
             ->where('event_id', (string) $event)
-            ->first(['id', 'team_a_id', 'team_b_id', 'finished_at']);
+            ->first(['id', 'team_a_id', 'team_b_id', 'finished_at', 'clock_run_ms', 'clock_started_ms']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -525,7 +567,11 @@ class EventsController extends Controller
             $data['player_id'] = null;
         }
 
-        if ($data['player_id'] !== null && ! $this->playerBelongsToTeam($event, (int) $data['player_id'], (int) $data['team_id'])) {
+        $entry = $data['player_id'] === null
+            ? null
+            : $this->rosterEntry($event, (int) $data['team_id'], 'user_id', (int) $data['player_id']);
+
+        if ($data['player_id'] !== null && $entry === null) {
             return response()->json([
                 'errors' => [
                     'player_id' => ['Choose a player from that team.'],
@@ -533,14 +579,16 @@ class EventsController extends Controller
             ], 422);
         }
 
-        $id = DB::transaction(function () use ($game, $data) {
+        $id = DB::transaction(function () use ($game, $data, $entry, $record) {
             $id = GameEvent::create([
                 'game_id' => $game,
                 'team_id' => (int) $data['team_id'],
-                'player_id' => $data['player_id'] === null ? null : (int) $data['player_id'],
+                'player_id' => $entry === null ? null : (int) $entry->user_id,
+                'shirt_number' => $entry?->shirt_number,
                 'type_id' => $this->gameEventTypeId($data['type'], $data['card'] ?? null),
                 'minute' => (int) $data['minute'],
                 'second' => (int) $data['second'],
+                'run_second' => intdiv(GameClock::runMs($record), 1000),
                 'reverted' => 0,
             ])->id;
 
@@ -552,6 +600,92 @@ class EventsController extends Controller
         $this->broadcastGame($event, $game);
 
         return response()->json($this->findGameEvent($id), 201);
+    }
+
+    /**
+     * Change who an event is credited to, and a card's reason. A shirt number
+     * that matches the team's roster picks that player; otherwise the number
+     * and a typed name are kept for a player who isn't on the roster.
+     */
+    public function updateGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
+    {
+        abort_unless($request->user()?->is_admin, 403);
+
+        $record = $this->liveGameEvent($event, $game, $gameEvent);
+
+        abort_if($record === null, 404);
+
+        if ((int) $record->type_id === GameEvent::TIMEOUT) {
+            return response()->json([
+                'errors' => [
+                    'player_id' => ['A timeout is not credited to a player.'],
+                ],
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'player_id' => ['nullable', 'integer'],
+            'shirt_number' => ['nullable', 'integer', 'min:0', 'max:99'],
+            'player_name' => ['nullable', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $team = (int) $record->team_id;
+        $playerId = $data['player_id'] ?? null;
+        $shirt = $data['shirt_number'] ?? null;
+        $entry = match (true) {
+            $playerId !== null => $this->rosterEntry($event, $team, 'user_id', (int) $playerId),
+            $shirt !== null => $this->rosterEntry($event, $team, 'shirt_number', (int) $shirt),
+            default => null,
+        };
+
+        if ($playerId !== null && $entry === null) {
+            return response()->json([
+                'errors' => [
+                    'player_id' => ['Choose a player from that team.'],
+                ],
+            ], 422);
+        }
+
+        GameEvent::where('id', $gameEvent)->update([
+            ...($entry === null
+                ? ['player_id' => null, 'shirt_number' => $shirt, 'player_name' => $data['player_name'] ?? null]
+                // A rostered player's own name and number win over anything typed.
+                : ['player_id' => (int) $entry->user_id, 'shirt_number' => $entry->shirt_number ?? $shirt, 'player_name' => null]),
+            'reason' => in_array((int) $record->type_id, GameEvent::CARDS, true) ? ($data['reason'] ?? null) : null,
+        ]);
+
+        return response()->json($this->findGameEvent($gameEvent));
+    }
+
+    /** End a card's timer now, stamped with the game's run time. */
+    public function releaseCard(Request $request, int $event, int $game, int $gameEvent): JsonResponse
+    {
+        abort_unless($request->user()?->is_admin, 403);
+
+        $record = $this->liveGameEvent($event, $game, $gameEvent);
+
+        abort_unless($record !== null && in_array((int) $record->type_id, GameEvent::CARDS, true), 404);
+
+        $clock = Game::where('id', $game)->first(['clock_run_ms', 'clock_started_ms']);
+
+        // The first release counts; pressing it again changes nothing.
+        GameEvent::where('id', $gameEvent)
+            ->whereNull('released_second')
+            ->update(['released_second' => intdiv(GameClock::runMs($clock), 1000)]);
+
+        return response()->json(null, 204);
+    }
+
+    /** A game event that hasn't been removed, checked to belong to this event's game. */
+    private function liveGameEvent(int $event, int $game, int $gameEvent): ?GameEvent
+    {
+        return GameEvent::join('games', 'games.id', '=', 'game_events.game_id')
+            ->where('game_events.id', $gameEvent)
+            ->where('game_events.game_id', $game)
+            ->where('games.event_id', (string) $event)
+            ->where('game_events.reverted', 0)
+            ->first(['game_events.team_id', 'game_events.type_id']);
     }
 
     public function destroyGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
@@ -702,10 +836,10 @@ class EventsController extends Controller
     public function updateClock(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
-        abort_unless(
-            Game::where('id', $game)->where('event_id', (string) $event)->exists(),
-            404,
-        );
+        $record = Game::where('id', $game)
+            ->where('event_id', (string) $event)
+            ->first(['clock_run_ms', 'clock_started_ms']);
+        abort_unless($record !== null, 404);
 
         $data = $request->validate([
             'elapsed' => ['required', 'integer', 'min:0', 'max:'.GameClock::MAX_MS],
@@ -714,6 +848,8 @@ class EventsController extends Controller
 
         Game::where('id', $game)->update([
             'clock_elapsed' => $data['elapsed'],
+            // Bank the run so far; the elapsed time sent can be nudged, this can't.
+            'clock_run_ms' => GameClock::runMs($record),
             'clock_started_ms' => $data['running'] ? GameClock::nowMs() : null,
         ]);
 
@@ -796,7 +932,7 @@ class EventsController extends Controller
         $rosterRows = EventRoster::join('users', 'users.id', '=', 'event_rosters.user_id')
             ->where('event_rosters.event_id', $event)
             ->orderBy('users.name')
-            ->get(['event_rosters.team_id', 'users.id', 'users.name']);
+            ->get(['event_rosters.team_id', 'event_rosters.shirt_number', 'users.id', 'users.name']);
 
         $playersByTeam = [];
         $taken = [];
@@ -805,6 +941,7 @@ class EventsController extends Controller
             $playersByTeam[(int) $row->team_id][] = [
                 'id' => (int) $row->id,
                 'name' => $row->name,
+                'shirt_number' => $row->shirt_number === null ? null : (int) $row->shirt_number,
             ];
             $taken[(int) $row->id] = true;
         }
@@ -911,6 +1048,11 @@ class EventsController extends Controller
                 'game_events.type_id',
                 'game_events.team_id',
                 'game_events.player_id',
+                'game_events.shirt_number',
+                'game_events.player_name as entered_name',
+                'game_events.reason',
+                'game_events.released_second',
+                'game_events.run_second',
                 'game_events.minute',
                 'game_events.second',
                 'game_events.created_at',
@@ -933,7 +1075,11 @@ class EventsController extends Controller
             'team_id' => (int) $gameEvent->team_id,
             'team_name' => $gameEvent->team_name,
             'player_id' => $gameEvent->player_id === null ? null : (int) $gameEvent->player_id,
-            'player_name' => $gameEvent->player_name,
+            'player_name' => $gameEvent->player_name ?? $gameEvent->entered_name,
+            'shirt_number' => $gameEvent->shirt_number === null ? null : (int) $gameEvent->shirt_number,
+            'reason' => $gameEvent->reason,
+            'released_second' => $gameEvent->released_second === null ? null : (int) $gameEvent->released_second,
+            'run_second' => (int) $gameEvent->run_second,
             'minute' => (int) $gameEvent->minute,
             'second' => (int) $gameEvent->second,
             // When the event was entered, as an ISO timestamp the browser can
@@ -979,21 +1125,23 @@ class EventsController extends Controller
             ->where('event_rosters.event_id', $event)
             ->whereIn('event_rosters.team_id', [$teamA, $teamB])
             ->orderBy('users.name')
-            ->get(['users.id', 'users.name', 'event_rosters.team_id'])
+            ->get(['users.id', 'users.name', 'event_rosters.team_id', 'event_rosters.shirt_number'])
             ->map(fn ($player) => [
                 'id' => (int) $player->id,
                 'name' => $player->name,
                 'team_id' => (int) $player->team_id,
+                'shirt_number' => $player->shirt_number === null ? null : (int) $player->shirt_number,
             ])
             ->values();
     }
 
-    private function playerBelongsToTeam(int $event, int $player, int $team): bool
+    /** The team's roster entry for this event whose user_id or shirt_number matches. */
+    private function rosterEntry(int $event, int $team, string $column, int $value): ?EventRoster
     {
         return EventRoster::where('event_id', $event)
             ->where('team_id', $team)
-            ->where('user_id', $player)
-            ->exists();
+            ->where($column, $value)
+            ->first(['user_id', 'shirt_number']);
     }
 
     private function gamesFor(int $event)
@@ -1040,6 +1188,7 @@ class EventsController extends Controller
                 'games.start_time',
                 'games.started_at',
                 'games.clock_elapsed',
+                'games.clock_run_ms',
                 'games.clock_started_ms',
                 'games.finished_at',
                 'team_a.id as team_a_id',

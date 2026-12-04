@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 export type GameClockState = {
     elapsed: number;
     running: boolean;
+    // How long the clock has actually run, in ms; nudging the clock doesn't change it.
+    run: number;
 };
 
 /** Sent by App\Events\GameUpdated on the events.{id} channel. */
@@ -80,6 +82,11 @@ export function clockMs(
         maxClockMs,
         clock.elapsed + (clock.running ? Math.max(0, now - since) : 0),
     );
+}
+
+/** Run time now, given the state and the client time it was received at. */
+export function runMs(clock: GameClockState, since: number, now: number): number {
+    return clock.run + (clock.running ? Math.max(0, now - since) : 0);
 }
 
 export function formatClock(ms: number): string {

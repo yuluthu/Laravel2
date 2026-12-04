@@ -1,17 +1,23 @@
 import { Head, Link } from '@inertiajs/react';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import {
     clockMs,
     maxClockMs,
+    runMs,
     useGameUpdates,
     useNow,
 } from '@/components/game-clock';
 import type { GameClockState } from '@/components/game-clock';
 import { Spinner } from '@/components/ui/spinner';
+import {
+    cancelledCards,
+    cardSecondsLeft,
+    releaseNoticeSeconds,
+} from '@/lib/card-timers';
 import { flagMark } from '@/lib/flag-catch';
 import { show as eventShow } from '@/routes/events';
 
@@ -50,7 +56,15 @@ type GameEvent = {
     team_id: number;
     team_name: string;
     player_id: number | null;
+    // The roster player's name, or one typed in for a player not on the roster.
     player_name: string | null;
+    shirt_number: number | null;
+    // Why a card was given; null on everything else.
+    reason: string | null;
+    // Run time (seconds the clock had actually run) when it was recorded, and when a
+    // scorer released the carded player early.
+    run_second: number;
+    released_second: number | null;
     card: 'yellow' | 'red' | 'blue' | null;
     minute: number;
     second: number;
@@ -69,6 +83,18 @@ function teamScore(gameEvents: GameEvent[], teamId: number): number {
         .reduce((total, gameEvent) => total + (gameEventPoints[gameEvent.type] ?? 0), 0);
 }
 
+function playerLabel(shirtNumber: number | null, name: string | null): string {
+    return [shirtNumber !== null && `#${shirtNumber}`, name]
+        .filter(Boolean)
+        .join(' ');
+}
+
+const cardColours = {
+    yellow: { label: 'Yellow', className: 'border-yellow-300/50 text-yellow-200' },
+    red: { label: 'Red', className: 'border-red-300/50 text-red-200' },
+    blue: { label: 'Blue', className: 'border-sky-300/50 text-sky-200' },
+};
+
 function clock(minute: number, second: number): string {
     return `${minute}:${String(second).padStart(2, '0')}`;
 }
@@ -76,41 +102,78 @@ function clock(minute: number, second: number): string {
 /** The game clock, kept on the server so the event page and board can show it. */
 function useStopwatch(url: string, onError: (message: string) => void) {
     const [anchor, setAnchor] = useState({
-        clock: { elapsed: 0, running: false } as GameClockState,
+        clock: { elapsed: 0, running: false, run: 0 } as GameClockState,
         since: 0,
     });
     // Handlers read the latest clock even from a stale render (e.g. after an await).
     const latest = useRef(anchor);
+    // One save in flight at a time; clicks made meanwhile are sent together after it.
+    const saving = useRef(false);
+    const unsaved = useRef(false);
     const now = useNow(anchor.clock.running);
     const totalSeconds = Math.floor(
         clockMs(anchor.clock, anchor.since, now) / 1000,
     );
 
-    function load(clock: GameClockState) {
+    function show(clock: GameClockState) {
         latest.current = { clock, since: Date.now() };
         setAnchor(latest.current);
     }
 
+    // Server copies that arrive mid-save are older than the screen, so showing them makes the clock jump back.
+    function load(clock: GameClockState) {
+        if (!saving.current) {
+            show(clock);
+        }
+    }
+
+    async function send() {
+        if (saving.current) {
+            unsaved.current = true;
+
+            return;
+        }
+
+        saving.current = true;
+
+        do {
+            unsaved.current = false;
+            const { clock, since } = latest.current;
+
+            try {
+                // Elapsed as of sending, so a queued save doesn't lose the time it waited.
+                await api(url, {
+                    method: 'PUT',
+                    body: { running: clock.running, elapsed: clockMs(clock, since, Date.now()) },
+                });
+            } catch {
+                onError('The clock could not be saved. Please try again.');
+            }
+        } while (unsaved.current);
+
+        saving.current = false;
+    }
+
     function save(running: boolean, deltaMs = 0) {
         const { clock, since } = latest.current;
-        const next = {
+        show({
             running,
             elapsed: Math.max(
                 0,
                 Math.min(maxClockMs, clockMs(clock, since, Date.now()) + deltaMs),
             ),
-        };
-        load(next);
-        // shortcut: last write wins; rapid clicks could land out of order on a slow link, fine for one scorer per game.
-        api(url, { method: 'PUT', body: next }).catch(() =>
-            onError('The clock could not be saved. Please try again.'),
-        );
+            // Nudges move the game time only; the run carries on untouched.
+            run: runMs(clock, since, Date.now()),
+        });
+        send();
     }
 
     return {
         running: anchor.clock.running,
         minute: Math.floor(totalSeconds / 60),
         second: totalSeconds % 60,
+        // Seconds the clock has actually run; card timers count against this.
+        runSeconds: Math.floor(runMs(anchor.clock, anchor.since, now) / 1000),
         load,
         start: () => {
             if (!latest.current.clock.running) {
@@ -132,6 +195,7 @@ type Player = {
     id: number;
     name: string;
     team_id: number;
+    shirt_number: number | null;
 };
 
 const fieldClass =
@@ -200,6 +264,7 @@ export default function EventGame({
     const [pageError, setPageError] = useState<string | null>(null);
     const [playerFor, setPlayerFor] = useState<Record<number, string>>({});
     const [confirmingFlag, setConfirmingFlag] = useState<number | null>(null);
+    const [editing, setEditing] = useState<number | null>(null);
     const stopwatch = useStopwatch(
         `/api/events/${eventId}/games/${gameId}/clock`,
         setPageError,
@@ -267,7 +332,7 @@ export default function EventGame({
         setSaving(`${teamId}-${type}-${card ?? ''}`);
 
         try {
-            await api(
+            const created = await api<GameEvent>(
                 `/api/events/${eventId}/games/${gameId}/events`,
                 {
                     method: 'POST',
@@ -288,6 +353,11 @@ export default function EventGame({
             if ((await loadGame()).game.finished) {
                 stopwatch.pause();
             }
+
+            // Open the new card straight away so the scorer can note the reason.
+            if (type === 'card') {
+                setEditing(created.id);
+            }
         } catch (error) {
             setPageError(
                 error instanceof ApiError && Object.keys(error.errors).length > 0
@@ -296,6 +366,28 @@ export default function EventGame({
             );
         } finally {
             setSaving(null);
+        }
+    }
+
+    async function releaseCard(card: GameEvent) {
+        // Ended on screen at once; the save follows and the server stamps its own run time.
+        setGameEvents((current) =>
+            current.map((item) =>
+                item.id === card.id
+                    ? { ...item, released_second: stopwatch.runSeconds }
+                    : item,
+            ),
+        );
+
+        try {
+            await api(
+                `/api/events/${eventId}/games/${gameId}/events/${card.id}/release`,
+                { method: 'POST' },
+            );
+        } catch {
+            setPageError('The release could not be saved. Please try again.');
+            // Put the timer back as the server has it.
+            loadGame();
         }
     }
 
@@ -332,6 +424,88 @@ export default function EventGame({
                     !gameEvents.some((item) => item.type === 'flag_catch')
                 }
             />
+        );
+    }
+
+    // Card timers use run time, so taking time off the game clock can't bring a card back.
+    const runSeconds = stopwatch.runSeconds;
+    const endedByScore = cancelledCards(
+        gameEvents,
+        (item) => (gameEventPoints[item.type as GameEvent['type']] ?? 0) > 0,
+    );
+    const cardTimers = gameEvents
+        .filter((item) => item.type === 'card')
+        .map((card) => {
+            const endedAt = endedByScore.get(card.id);
+
+            return {
+                card,
+                // Frozen at the moment the score ended it.
+                left: cardSecondsLeft(card, endedAt ?? runSeconds),
+                released: endedAt !== undefined,
+                shown:
+                    endedAt === undefined
+                        ? card.released_second === null &&
+                          cardSecondsLeft(card, runSeconds) > 0
+                        : runSeconds - endedAt < releaseNoticeSeconds,
+            };
+        })
+        .filter(({ shown }) => shown);
+
+    function teamCardTimers(side: GameSide) {
+        const timers = cardTimers.filter(({ card }) => card.team_id === side.id);
+
+        if (timers.length === 0) {
+            return null;
+        }
+
+        return (
+            <ul
+                aria-label={`${side.name} card timers`}
+                className="mx-auto flex w-full max-w-xs flex-col gap-2"
+            >
+                <li className="text-center text-xs font-medium tracking-wide text-[var(--tl-faded)] uppercase">
+                    {side.name}
+                </li>
+                {timers.map(({ card, left, released }) => (
+                    <li
+                        key={card.id}
+                        className={`rounded-2xl border px-3 py-1.5 text-sm ${cardColours[card.card ?? 'yellow'].className}`}
+                    >
+                        <span
+                            className={`flex items-center justify-between gap-2 ${released ? 'line-through opacity-60' : ''}`}
+                        >
+                            {cardColours[card.card ?? 'yellow'].label}
+                            <span className="min-w-0 truncate text-[var(--tl-faded)]">
+                                {playerLabel(card.shirt_number, card.player_name)}
+                            </span>
+                            <span className="font-semibold tabular-nums">
+                                {clock(Math.floor(left / 60), left % 60)}
+                            </span>
+                            {recording && !released && (
+                                <button
+                                    type="button"
+                                    onClick={() => releaseCard(card)}
+                                    aria-label={`Release ${playerLabel(card.shirt_number, card.player_name) || 'the player'} now`}
+                                    className="rounded-full border border-current px-2 text-xs font-semibold hover:bg-white/10"
+                                >
+                                    Release
+                                </button>
+                            )}
+                        </span>
+                        {released && (
+                            <span
+                                role="status"
+                                className="mt-1 block font-semibold text-[var(--tl-text)]"
+                            >
+                                Release{' '}
+                                {playerLabel(card.shirt_number, card.player_name) ||
+                                    'the player'}
+                            </span>
+                        )}
+                    </li>
+                ))}
+            </ul>
         );
     }
 
@@ -484,6 +658,13 @@ export default function EventGame({
                                     </div>
                                 </div>
                             )}
+                            {cardTimers.length > 0 && (
+                                // One column per team, lined up under the teams above.
+                                <div className="mt-6 grid grid-cols-2 gap-3 px-6">
+                                    <div>{teamCardTimers(game.team_a)}</div>
+                                    <div>{teamCardTimers(game.team_b)}</div>
+                                </div>
+                            )}
                             <div className="mt-8 px-6 pb-6">
                                 <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
                                     <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
@@ -496,32 +677,69 @@ export default function EventGame({
                                     ) : (
                                         <ul className="mt-4 divide-y divide-white/10">
                                             {gameEvents.map((item) => (
-                                                <li
-                                                    key={item.id}
-                                                    className="flex items-center justify-between gap-3 py-3"
-                                                >
-                                                    <span>
-                                                        <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
-                                                            {clock(item.minute, item.second)}
-                                                        </span>
-                                                        {gameEventLabel(item)}
-                                                        {item.player_name && (
-                                                            <span className="ml-2 text-sm text-[var(--tl-faded)]">
-                                                                {item.player_name}
+                                                <li key={item.id} className="py-3">
+                                                    {editing === item.id ? (
+                                                        <GameEventEditor
+                                                            url={`/api/events/${eventId}/games/${gameId}/events/${item.id}`}
+                                                            gameEvent={item}
+                                                            players={players.filter(
+                                                                (player) =>
+                                                                    player.team_id === item.team_id,
+                                                            )}
+                                                            onSaved={() => {
+                                                                setEditing(null);
+                                                                loadGame();
+                                                            }}
+                                                            onCancel={() => setEditing(null)}
+                                                        />
+                                                    ) : (
+                                                        <div className="flex items-center justify-between gap-3">
+                                                            <span>
+                                                                <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
+                                                                    {clock(item.minute, item.second)}
+                                                                </span>
+                                                                {gameEventLabel(item)}
+                                                                <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                                                    {playerLabel(
+                                                                        item.shirt_number,
+                                                                        item.player_name,
+                                                                    )}
+                                                                </span>
+                                                                {item.reason && (
+                                                                    <span className="mt-1 block text-sm text-[var(--tl-faded)] italic">
+                                                                        {item.reason}
+                                                                    </span>
+                                                                )}
                                                             </span>
-                                                        )}                                                    </span>
-                                                    {canEdit && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                removeGameEvent(item.id)
-                                                            }
-                                                            aria-label={`Remove ${gameEventLabel(item)}`}
-                                                            title="Remove"
-                                                            className="grid size-9 shrink-0 place-items-center rounded-full border border-red-300/40 text-red-200 hover:bg-red-300/10"
-                                                        >
-                                                            <Trash2 className="size-4" />
-                                                        </button>
+                                                            {canEdit && (
+                                                                <span className="flex shrink-0 gap-2">
+                                                                    {item.type !== 'timeout' && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setEditing(item.id)
+                                                                            }
+                                                                            aria-label={`Edit ${gameEventLabel(item)}`}
+                                                                            title="Edit player"
+                                                                            className="grid size-9 place-items-center rounded-full border border-white/15 text-[var(--tl-faded)] hover:text-white"
+                                                                        >
+                                                                            <Pencil className="size-4" />
+                                                                        </button>
+                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            removeGameEvent(item.id)
+                                                                        }
+                                                                        aria-label={`Remove ${gameEventLabel(item)}`}
+                                                                        title="Remove"
+                                                                        className="grid size-9 place-items-center rounded-full border border-red-300/40 text-red-200 hover:bg-red-300/10"
+                                                                    >
+                                                                        <Trash2 className="size-4" />
+                                                                    </button>
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </li>
                                             ))}
@@ -620,7 +838,7 @@ function TeamGameEventButtons({
                 <option value="">No player</option>
                 {players.map((player) => (
                     <option key={player.id} value={player.id}>
-                        {player.name}
+                        {playerLabel(player.shirt_number, player.name)}
                     </option>
                 ))}
             </select>
@@ -690,6 +908,165 @@ function ClockStepButton({
         >
             {label}
         </button>
+    );
+}
+
+/** Credit an event to a roster player, or to a shirt number and name for someone not on it. */
+function GameEventEditor({
+    url,
+    gameEvent,
+    players,
+    onSaved,
+    onCancel,
+}: {
+    url: string;
+    gameEvent: GameEvent;
+    players: Player[];
+    onSaved: () => void;
+    onCancel: () => void;
+}) {
+    const [playerId, setPlayerId] = useState(String(gameEvent.player_id ?? ''));
+    const [shirtNumber, setShirtNumber] = useState(
+        String(gameEvent.shirt_number ?? ''),
+    );
+    const [name, setName] = useState(
+        gameEvent.player_id === null ? (gameEvent.player_name ?? '') : '',
+    );
+    const [reason, setReason] = useState(gameEvent.reason ?? '');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    function chooseNumber(value: string) {
+        setShirtNumber(value);
+        const match = players.find(
+            (player) => value !== '' && String(player.shirt_number) === value,
+        );
+
+        if (match) {
+            setPlayerId(String(match.id));
+        } else if (
+            players.find((player) => String(player.id) === playerId)
+                ?.shirt_number != null
+        ) {
+            // The number no longer matches the chosen player's own.
+            setPlayerId('');
+        }
+    }
+
+    function choosePlayer(value: string) {
+        setPlayerId(value);
+        const number = players.find((player) => String(player.id) === value)
+            ?.shirt_number;
+
+        if (number != null) {
+            setShirtNumber(String(number));
+        }
+    }
+
+    async function save(e: FormEvent) {
+        e.preventDefault();
+        setSaving(true);
+        setError(null);
+
+        try {
+            await api(url, {
+                method: 'PATCH',
+                body: {
+                    player_id: playerId,
+                    shirt_number: shirtNumber,
+                    player_name: playerId === '' ? name : '',
+                    reason,
+                },
+            });
+            onSaved();
+        } catch (caught) {
+            setError(
+                caught instanceof ApiError &&
+                    Object.keys(caught.errors).length > 0
+                    ? Object.values(caught.errors).join(' ')
+                    : 'The change could not be saved. Please try again.',
+            );
+            setSaving(false);
+        }
+    }
+
+    return (
+        <form onSubmit={save} className="flex flex-col gap-3">
+            <p className="text-sm">
+                <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
+                    {clock(gameEvent.minute, gameEvent.second)}
+                </span>
+                {gameEventLabel(gameEvent)}
+            </p>
+            <div className="flex flex-wrap gap-2">
+                <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={shirtNumber}
+                    onChange={(e) => chooseNumber(e.target.value)}
+                    placeholder="#"
+                    aria-label="Shirt number"
+                    className={`${fieldClass} w-20`}
+                />
+                <select
+                    value={playerId}
+                    onChange={(e) => choosePlayer(e.target.value)}
+                    aria-label="Player"
+                    className={`${fieldClass} min-w-0 flex-1`}
+                >
+                    <option value="">Not on the roster</option>
+                    {players.map((player) => (
+                        <option key={player.id} value={player.id}>
+                            {playerLabel(player.shirt_number, player.name)}
+                        </option>
+                    ))}
+                </select>
+                {playerId === '' && (
+                    <input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        maxLength={255}
+                        placeholder="Player name"
+                        aria-label="Player name"
+                        className={`${fieldClass} min-w-0 flex-1`}
+                    />
+                )}
+            </div>
+            {gameEvent.type === 'card' && (
+                <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={255}
+                    rows={2}
+                    placeholder="Reason for the card"
+                    aria-label="Reason for the card"
+                    className={`${fieldClass} h-auto py-2`}
+                />
+            )}
+            {error && (
+                <p role="alert" className="text-sm text-red-200">
+                    {error}
+                </p>
+            )}
+            <div className="flex gap-2">
+                <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                >
+                    {saving && <Spinner />}
+                    Save
+                </button>
+                <button
+                    type="button"
+                    onClick={onCancel}
+                    className="inline-flex h-9 items-center justify-center rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                >
+                    Cancel
+                </button>
+            </div>
+        </form>
     );
 }
 

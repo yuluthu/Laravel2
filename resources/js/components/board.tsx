@@ -104,7 +104,7 @@ export default function Board({
                             ? liveGames[fixture.game_id]
                             : undefined;
                         const shown = newestClock(
-                            fixture.clock ?? { elapsed: 0, running: false },
+                            fixture.clock ?? { elapsed: 0, running: false, run: 0 },
                             Boolean(fixture.clock),
                             loadedAt,
                             live,
@@ -179,9 +179,7 @@ export default function Board({
                                     )}
                                 </div>
                                 <div className="text-right">
-                                    <p className="font-semibold tabular-nums">
-                                        {scoreLabel(fixture, score)}
-                                    </p>
+                                    <Score fixture={fixture} score={score} />
                                     <p
                                         className={
                                             fixture.live
@@ -306,18 +304,66 @@ function TeamMark({ team }: { team: BoardTeam }) {
     );
 }
 
-function scoreLabel(
-    fixture: BoardFixture,
+type Goal = { side: 'a' | 'b'; n: number };
+
+/** The last goal scored since mount; n changes per goal so the flash replays. */
+function useGoal(a: number, b: number): Goal | null {
+    const [prev, setPrev] = useState({ a, b });
+    const [goal, setGoal] = useState<Goal | null>(null);
+
+    if (a !== prev.a || b !== prev.b) {
+        setPrev({ a, b });
+
+        // A lowered score is a correction, not a goal.
+        if (a > prev.a || b > prev.b) {
+            setGoal({ side: a > prev.a ? 'a' : 'b', n: (goal?.n ?? 0) + 1 });
+        }
+    }
+
+    return goal;
+}
+
+function Score({
+    fixture,
+    score,
+}: {
+    fixture: BoardFixture;
     score: Pick<
         BoardFixture,
         'team_a_score' | 'team_b_score' | 'flag_catch_team_id'
-    >,
-): string {
+    >;
+}) {
+    const goal = useGoal(score.team_a_score, score.team_b_score);
+
     if (score.team_a_score === null || score.team_b_score === null) {
-        return '—';
+        return <p className="font-semibold tabular-nums">—</p>;
     }
 
     const flag = score.flag_catch_team_id;
+    // Remounting on each goal restarts the animation; once it ends the element looks normal again.
+    const flash = (side: 'a' | 'b') =>
+        goal?.side === side ? 'animate-goal-score' : '';
 
-    return `${score.team_a_score}${flagMark(fixture.team_a_id, flag)}–${score.team_b_score}${flagMark(fixture.team_b_id, flag)}`;
+    return (
+        <>
+            {goal && (
+                <span
+                    key={goal.n}
+                    aria-hidden
+                    className="pointer-events-none absolute inset-0 animate-goal rounded-2xl"
+                />
+            )}
+            <p className="font-semibold tabular-nums">
+                <span key={`a${goal?.n}`} className={flash('a')}>
+                    {score.team_a_score}
+                    {flagMark(fixture.team_a_id, flag)}
+                </span>
+                –
+                <span key={`b${goal?.n}`} className={flash('b')}>
+                    {score.team_b_score}
+                    {flagMark(fixture.team_b_id, flag)}
+                </span>
+            </p>
+        </>
+    );
 }

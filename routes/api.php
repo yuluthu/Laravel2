@@ -34,10 +34,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/events/{event}/logo', [EventsController::class, 'updateLogo'])->name('api.events.logo');
     Route::post('/events/{event}/teams', [EventsController::class, 'addTeam'])->name('api.events.teams.store');
     Route::post('/events/{event}/teams/{team}/roster', [EventsController::class, 'storeRoster'])->name('api.events.rosters.store');
+    Route::patch('/events/{event}/teams/{team}/roster/{user}', [EventsController::class, 'updateRoster'])->name('api.events.rosters.update');
     Route::delete('/events/{event}/teams/{team}/roster/{user}', [EventsController::class, 'destroyRoster'])->name('api.events.rosters.destroy');
     Route::post('/events/{event}/games', [EventsController::class, 'storeGame'])->name('api.events.games.store');
     Route::post('/events/{event}/games/{game}/events', [EventsController::class, 'storeGameEvent'])->name('api.events.games.events.store');
-    Route::delete('/events/{event}/games/{game}/events/{gameEvent}', [EventsController::class, 'destroyGameEvent'])->name('api.events.games.events.destroy');
+    Route::patch('/events/{event}/games/{game}/events/{gameEvent}', [EventsController::class, 'updateGameEvent'])->name('api.events.games.events.update');
+    Route::post('/events/{event}/games/{game}/events/{gameEvent}/release', [EventsController::class, 'releaseCard'])->name('api.events.games.events.release');
+    Route::delete('/events/{event}/games/{game}/events/{gameEvent}',[EventsController::class, 'destroyGameEvent'])->name('api.events.games.events.destroy');
     Route::put('/events/{event}/games/{game}/clock', [EventsController::class, 'updateClock'])->name('api.events.games.clock');
     Route::patch('/events/{event}/games/{game}',[EventsController::class, 'updateGame'])->name('api.events.games.update');
     Route::delete('/events/{event}/games/{game}', [EventsController::class, 'destroyGame'])->name('api.events.games.destroy');
