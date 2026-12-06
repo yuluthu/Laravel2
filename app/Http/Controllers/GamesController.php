@@ -31,7 +31,7 @@ class GamesController extends Controller
             ->first();
 
         if ($record === null) {
-            throw new NotFoundHttpException();
+            throw new NotFoundHttpException;
         }
 
         $name = Event::where('id', $event)->value('name');
@@ -112,12 +112,12 @@ class GamesController extends Controller
             ->first(['id', 'team_a_id', 'team_b_id', 'clock_run_ms', 'clock_started_ms']);
 
         if ($record === null) {
-            throw new NotFoundHttpException();
+            throw new NotFoundHttpException;
         }
 
         abort_unless($this->canTimekeep($request->user(), $game), 403);
 
-        if ($request->input('player_id') === '') {
+        if ($request->input('player_id', '') === '') {
             $request->merge(['player_id' => null]);
         }
 

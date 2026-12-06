@@ -3,9 +3,9 @@
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\ClubsController;
-use App\Http\Controllers\TeamsController;
 use App\Http\Controllers\EventsController;
 use App\Http\Controllers\GamesController;
+use App\Http\Controllers\TeamsController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/board', [BoardController::class, 'show']);
@@ -42,11 +42,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/events/{event}/games/{game}/events', [GamesController::class, 'storeGameEvent'])->name('api.events.games.events.store');
     Route::patch('/events/{event}/games/{game}/events/{gameEvent}', [GamesController::class, 'updateGameEvent'])->name('api.events.games.events.update');
     Route::post('/events/{event}/games/{game}/events/{gameEvent}/release', [GamesController::class, 'releaseCard'])->name('api.events.games.events.release');
-    Route::delete('/events/{event}/games/{game}/events/{gameEvent}',[GamesController::class, 'destroyGameEvent'])->name('api.events.games.events.destroy');
+    Route::delete('/events/{event}/games/{game}/events/{gameEvent}', [GamesController::class, 'destroyGameEvent'])->name('api.events.games.events.destroy');
     // Five tries a minute, so nobody can guess a code.
     Route::post('/events/{event}/games/{game}/timekeeper', [GamesController::class, 'claimTimekeeper'])->middleware('throttle:5,1')->name('api.events.games.timekeeper.store');
     Route::delete('/events/{event}/games/{game}/timekeeper', [GamesController::class, 'unlockTimekeeper'])->name('api.events.games.timekeeper.destroy');
-    Route::put('/events/{event}/games/{game}/clock',[GamesController::class, 'updateClock'])->name('api.events.games.clock');
-    Route::patch('/events/{event}/games/{game}',[GamesController::class, 'updateGame'])->name('api.events.games.update');
+    Route::put('/events/{event}/games/{game}/clock', [GamesController::class, 'updateClock'])->name('api.events.games.clock');
+    Route::patch('/events/{event}/games/{game}', [GamesController::class, 'updateGame'])->name('api.events.games.update');
     Route::delete('/events/{event}/games/{game}', [GamesController::class, 'destroyGame'])->name('api.events.games.destroy');
 });

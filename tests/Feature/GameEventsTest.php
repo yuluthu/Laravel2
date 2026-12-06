@@ -194,6 +194,15 @@ class GameEventsTest extends TestCase
         $this->assertNotNull($this->game->fresh()->finished_at);
     }
 
+    public function test_an_event_can_be_recorded_without_a_player_field(): void
+    {
+        $this->actingAs($this->admin)
+            ->postJson("/api/events/{$this->event->id}/games/{$this->game->id}/events", ['type' => 'goal', 'team_id' => $this->team->id, 'minute' => 5, 'second' => 0])
+            ->assertCreated();
+
+        $this->assertNull(GameEvent::where('game_id', $this->game->id)->value('player_id'));
+    }
+
     public function test_the_flag_is_caught_once_and_a_finished_game_takes_no_events(): void
     {
         $this->actingAs($this->admin);

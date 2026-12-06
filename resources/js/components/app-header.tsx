@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Trophy } from 'lucide-react';
-import { useState  } from 'react';
-import type {CSSProperties} from 'react';
+import { useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { dashboard, home, login, logout, register } from '@/routes';
 import { index as clubs } from '@/routes/clubs';

@@ -83,7 +83,11 @@ export function clockMs(
 }
 
 /** Run time now, given the state and the client time it was received at. */
-export function runMs(clock: GameClockState, since: number, now: number): number {
+export function runMs(
+    clock: GameClockState,
+    since: number,
+    now: number,
+): number {
     return clock.run + (clock.running ? Math.max(0, now - since) : 0);
 }
 
