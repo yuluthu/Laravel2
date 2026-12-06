@@ -3,11 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Club;
-use App\Models\ClubAdmin;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
+use App\Models\Role;
 use App\Models\Team;
+use App\Models\UserRole;
 use App\Support\ClubAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ class TeamsController extends Controller
 
         $clubIds = $user->is_admin
             ? null
-            : ClubAdmin::where('user_id', $user->id)->pluck('club_id');
+            : UserRole::where('role_id', Role::CLUB_ADMIN)->where('user_id', $user->id)->pluck('club_id');
 
         $clubs = Club::orderBy('name');
         $teams = Team::orderBy('name');

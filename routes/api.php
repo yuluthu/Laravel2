@@ -34,6 +34,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/events', [EventsController::class, 'store'])->name('api.events.store');
     Route::patch('/events/{event}', [EventsController::class, 'update'])->name('api.events.update');
     Route::post('/events/{event}/logo', [EventsController::class, 'updateLogo'])->name('api.events.logo');
+    Route::post('/events/{event}/admins', [EventsController::class, 'assignAdmin'])->name('api.events.admins.store');
+    Route::delete('/events/{event}/admins/{user}', [EventsController::class, 'removeAdmin'])->name('api.events.admins.destroy');
     Route::post('/events/{event}/teams', [EventsController::class, 'addTeam'])->name('api.events.teams.store');
     Route::post('/events/{event}/teams/{team}/roster', [EventsController::class, 'storeRoster'])->name('api.events.rosters.store');
     Route::patch('/events/{event}/teams/{team}/roster/{user}', [EventsController::class, 'updateRoster'])->name('api.events.rosters.update');

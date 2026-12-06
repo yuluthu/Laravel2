@@ -32,7 +32,7 @@ class GameEventsTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::factory()->create(['is_admin' => true]);
+        $this->admin = User::factory()->withRole()->create();
         $this->player = User::factory()->create(['name' => 'Rostered Player']);
         $this->event = Event::forceCreate(['name' => 'Test event', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);
         $this->team = Team::forceCreate(['name' => 'Home', 'club_id' => 0]);

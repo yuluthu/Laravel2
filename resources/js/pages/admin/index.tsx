@@ -28,15 +28,13 @@ type Person = {
     id: number;
     name: string;
     is_admin: boolean;
-    is_tournament_admin: boolean;
+    is_event_admin: boolean;
     club_name: string | null;
-    admin_clubs: { id: number; name: string }[];
 };
 
 type Roles = {
     is_admin: boolean;
-    is_tournament_admin: boolean;
-    club_ids: number[];
+    is_event_admin: boolean;
 };
 
 type Club = {
@@ -146,8 +144,7 @@ export default function AdminIndex() {
     async function saveRoles(user: Person, change: Partial<Roles>) {
         const roles: Roles = {
             is_admin: user.is_admin,
-            is_tournament_admin: user.is_tournament_admin,
-            club_ids: user.admin_clubs.map((club) => club.id),
+            is_event_admin: user.is_event_admin,
             ...change,
         };
 
@@ -164,7 +161,6 @@ export default function AdminIndex() {
                 method: 'PUT',
                 body: roles,
             });
-            // The clubs tab lists each club's admins, so reload both lists.
             await load();
         } catch (error) {
             setRoleErrors((current) => ({
@@ -267,7 +263,6 @@ export default function AdminIndex() {
                                     <li key={user.id} className="py-3">
                                         <UserRoles
                                             user={user}
-                                            clubs={clubs}
                                             saving={savingRoles === user.id}
                                             error={roleErrors[user.id]}
                                             onChange={(change) =>
@@ -328,20 +323,15 @@ export default function AdminIndex() {
 
 function UserRoles({
     user,
-    clubs,
     saving,
     error,
     onChange,
 }: {
     user: Person;
-    clubs: Club[];
     saving: boolean;
     error?: string;
     onChange: (change: Partial<Roles>) => void;
 }) {
-    const clubIds = user.admin_clubs.map((club) => club.id);
-    const addable = clubs.filter((club) => !clubIds.includes(club.id));
-
     return (
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
             <div className="min-w-0">
@@ -358,58 +348,15 @@ function UserRoles({
                     onToggle={() => onChange({ is_admin: !user.is_admin })}
                 />
                 <RoleToggle
-                    label="Tournament admin"
-                    on={user.is_tournament_admin}
+                    label="Event admin"
+                    on={user.is_event_admin}
                     disabled={saving}
                     onToggle={() =>
                         onChange({
-                            is_tournament_admin: !user.is_tournament_admin,
+                            is_event_admin: !user.is_event_admin,
                         })
                     }
                 />
-                {user.admin_clubs.map((club) => (
-                    <span
-                        key={club.id}
-                        className="inline-flex h-9 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] pr-1 pl-3 text-sm text-[var(--tl-primary)]"
-                    >
-                        Club admin: {club.name}
-                        <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() =>
-                                onChange({
-                                    club_ids: clubIds.filter(
-                                        (id) => id !== club.id,
-                                    ),
-                                })
-                            }
-                            aria-label={`Remove ${user.name} as club admin of ${club.name}`}
-                            className="grid size-7 place-items-center rounded-full hover:bg-white/10 disabled:opacity-50"
-                        >
-                            ×
-                        </button>
-                    </span>
-                ))}
-                {addable.length > 0 && (
-                    <select
-                        value=""
-                        disabled={saving}
-                        onChange={(e) =>
-                            onChange({
-                                club_ids: [...clubIds, Number(e.target.value)],
-                            })
-                        }
-                        aria-label={`Make ${user.name} a club admin`}
-                        className="h-9 rounded-full border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-faded)] disabled:opacity-50"
-                    >
-                        <option value="">Add club admin…</option>
-                        {addable.map((club) => (
-                            <option key={club.id} value={club.id}>
-                                {club.name}
-                            </option>
-                        ))}
-                    </select>
-                )}
             </div>
             {error && (
                 <p className="text-sm text-red-200 md:col-span-2">{error}</p>
@@ -435,11 +382,12 @@ function RoleToggle({
             aria-pressed={on}
             disabled={disabled}
             onClick={onToggle}
-            className={
+            // Only the colours change with the state, so the button never resizes.
+            className={`h-9 rounded-full border px-4 text-sm font-semibold disabled:opacity-50 ${
                 on
-                    ? 'h-9 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] disabled:opacity-50'
-                    : 'h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white disabled:opacity-50'
-            }
+                    ? 'border-[var(--tl-primary)] bg-[var(--tl-primary)] text-[var(--tl-text)]'
+                    : 'border-white/15 text-[var(--tl-faded)] hover:text-white'
+            }`}
         >
             {label}
         </button>

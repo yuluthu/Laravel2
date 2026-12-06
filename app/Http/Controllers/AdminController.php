@@ -3,15 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Club;
-use App\Models\ClubAdmin;
 use App\Models\Event;
 use App\Models\Game;
+use App\Models\Role;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\UserRole;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -23,9 +23,10 @@ class AdminController extends Controller
 
         $users = $this->users();
 
-        $adminNames = ClubAdmin::join('users', 'users.id', '=', 'club_admins.user_id')
+        $adminNames = UserRole::join('users', 'users.id', '=', 'user_roles.user_id')
+            ->where('user_roles.role_id', Role::CLUB_ADMIN)
             ->orderBy('users.name')
-            ->get(['club_admins.club_id', 'users.name'])
+            ->get(['user_roles.club_id', 'users.name'])
             ->groupBy('club_id');
 
         $clubs = Club::orderBy('name')
@@ -79,7 +80,6 @@ class AdminController extends Controller
             'name' => $data['name'],
             'email' => $data['email'],
             'password' => Str::password(32),
-            'is_admin' => false,
         ]);
 
         if ($user->email) {
@@ -89,7 +89,7 @@ class AdminController extends Controller
         return response()->json($this->person((int) $user->id), 201);
     }
 
-    /** Sets every role a user holds in one go: site admin, tournament admin, and the clubs they run. */
+    /** Sets a user's site-wide roles. Club admins are set on the club's own page. */
     public function updateRoles(Request $request, int $user): JsonResponse
     {
         abort_unless($request->user()?->is_admin, 403);
@@ -97,9 +97,7 @@ class AdminController extends Controller
 
         $data = $request->validate([
             'is_admin' => ['required', 'boolean'],
-            'is_tournament_admin' => ['required', 'boolean'],
-            'club_ids' => ['present', 'array'],
-            'club_ids.*' => ['integer', 'distinct', 'exists:clubs,id'],
+            'is_event_admin' => ['required', 'boolean'],
         ]);
 
         // Stops the last way back in: a site admin cannot take the role off themselves.
@@ -111,18 +109,11 @@ class AdminController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($user, $data) {
-            User::where('id', $user)->update([
-                'is_admin' => $data['is_admin'],
-                'is_tournament_admin' => $data['is_tournament_admin'],
-            ]);
-
-            ClubAdmin::where('user_id', $user)->whereNotIn('club_id', $data['club_ids'])->delete();
-
-            foreach ($data['club_ids'] as $clubId) {
-                ClubAdmin::firstOrCreate(['club_id' => $clubId, 'user_id' => $user]);
-            }
-        });
+        foreach ([Role::SITE_ADMIN => $data['is_admin'], Role::EVENT_ADMIN => $data['is_event_admin']] as $role => $on) {
+            // No club or event: the role covers everything.
+            $scope = ['user_id' => $user, 'role_id' => $role, 'club_id' => null, 'event_id' => null];
+            $on ? UserRole::firstOrCreate($scope) : UserRole::where($scope)->delete();
+        }
 
         return response()->json($this->person($user));
     }
@@ -133,29 +124,24 @@ class AdminController extends Controller
             ->leftJoin('clubs', 'clubs.id', '=', 'club_user.club_id')
             ->orderBy('users.name');
 
-        $adminClubs = ClubAdmin::join('clubs', 'clubs.id', '=', 'club_admins.club_id')
-            ->orderBy('clubs.name');
+        $globalRoles = UserRole::whereNull('club_id')->whereNull('event_id');
 
         if ($id !== null) {
             $query->where('users.id', $id);
-            $adminClubs->where('club_admins.user_id', $id);
+            $globalRoles->where('user_id', $id);
         }
 
-        $adminClubs = $adminClubs
-            ->get(['club_admins.user_id', 'clubs.id', 'clubs.name'])
-            ->groupBy('user_id');
+        $globalRoles = $globalRoles->get(['user_id', 'role_id'])->groupBy('user_id');
+        $holds = fn ($user, int $role) => ($globalRoles[$user->id] ?? collect())->contains('role_id', $role);
 
         return $query
-            ->get(['users.id', 'users.name', 'users.is_admin', 'users.is_tournament_admin', 'clubs.name as club_name'])
+            ->get(['users.id', 'users.name', 'clubs.name as club_name'])
             ->map(fn ($user) => [
                 'id' => (int) $user->id,
                 'name' => $user->name,
-                'is_admin' => (bool) $user->is_admin,
-                'is_tournament_admin' => (bool) $user->is_tournament_admin,
+                'is_admin' => $holds($user, Role::SITE_ADMIN),
+                'is_event_admin' => $holds($user, Role::EVENT_ADMIN),
                 'club_name' => $user->club_name,
-                'admin_clubs' => ($adminClubs[$user->id] ?? collect())
-                    ->map(fn ($club) => ['id' => (int) $club->id, 'name' => $club->name])
-                    ->values(),
             ])
             ->values();
     }

@@ -27,7 +27,7 @@ class TimekeeperTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::factory()->create(['is_admin' => true]);
+        $this->admin = User::factory()->withRole()->create();
         $this->sam = User::factory()->create();
         $this->alex = User::factory()->create();
         $this->event = Event::forceCreate(['name' => 'Test event', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);

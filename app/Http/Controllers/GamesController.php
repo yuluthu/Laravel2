@@ -36,7 +36,7 @@ class GamesController extends Controller
 
         $name = Event::where('id', $event)->value('name');
         $user = $request->user();
-        $canEdit = $this->canTimekeep($user, $game);
+        $canEdit = $this->canTimekeep($user, $event, $game);
 
         return response()->json([
             'event' => [
@@ -49,7 +49,7 @@ class GamesController extends Controller
             // The code box: only for a signed-in user while nobody holds the game.
             'canClaim' => $user !== null && ! $canEdit && $record->timekeeper_id === null,
             // The code is only ever sent to admins.
-            'timekeeper' => $user?->canManageEvents() ? [
+            'timekeeper' => $user?->canManageEvents($event) ? [
                 'code' => $record->timekeeper_code,
                 'name' => $record->timekeeper_id === null ? null : User::where('id', $record->timekeeper_id)->value('name'),
             ] : null,
@@ -87,7 +87,7 @@ class GamesController extends Controller
     /** Admins free a game so the next person with its code can take it over. */
     public function unlockTimekeeper(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         $found = Game::where('id', $game)->where('event_id', (string) $event)->update(['timekeeper_id' => null]);
 
@@ -99,10 +99,10 @@ class GamesController extends Controller
     }
 
     /** Admins can run any game; anyone else only the game whose code they entered. */
-    private function canTimekeep(?User $user, int $game): bool
+    private function canTimekeep(?User $user, int $event, int $game): bool
     {
         return $user !== null
-            && ($user->canManageEvents() || (int) Game::where('id', $game)->value('timekeeper_id') === (int) $user->id);
+            && ($user->canManageEvents($event) || (int) Game::where('id', $game)->value('timekeeper_id') === (int) $user->id);
     }
 
     public function storeGameEvent(Request $request, int $event, int $game): JsonResponse
@@ -115,7 +115,7 @@ class GamesController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($this->canTimekeep($request->user(), $game), 403);
+        abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
 
         if ($request->input('player_id', '') === '') {
             $request->merge(['player_id' => null]);
@@ -197,7 +197,7 @@ class GamesController extends Controller
      */
     public function updateGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        abort_unless($this->canTimekeep($request->user(), $game), 403);
+        abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
 
         $record = $this->liveGameEvent($event, $game, $gameEvent);
 
@@ -251,7 +251,7 @@ class GamesController extends Controller
     /** End a card's timer now, stamped with the game's run time. */
     public function releaseCard(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        abort_unless($this->canTimekeep($request->user(), $game), 403);
+        abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
 
         $record = $this->liveGameEvent($event, $game, $gameEvent);
 
@@ -282,7 +282,7 @@ class GamesController extends Controller
 
     public function destroyGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        abort_unless($this->canTimekeep($request->user(), $game), 403);
+        abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
         abort_unless(
             Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
@@ -377,7 +377,7 @@ class GamesController extends Controller
             abort(404);
         }
 
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         if (! $this->isTodayOrLater($record->date_end)) {
             return response()->json([
@@ -402,7 +402,7 @@ class GamesController extends Controller
     public function updateGame(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless(Event::where('id', $event)->exists(), 404);
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
         abort_unless(
             Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
@@ -427,7 +427,7 @@ class GamesController extends Controller
 
     public function updateClock(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless($this->canTimekeep($request->user(), $game), 403);
+        abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
         $record = Game::where('id', $game)
             ->where('event_id', (string) $event)
             ->first(['clock_run_ms', 'clock_started_ms']);
@@ -475,7 +475,7 @@ class GamesController extends Controller
 
     public function destroyGame(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         $removed = Game::where('id', $game)
             ->where('event_id', (string) $event)

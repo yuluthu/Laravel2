@@ -7,6 +7,7 @@ import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
 import type { GameClockState, LiveClock } from '@/components/game-clock';
 import InputError from '@/components/input-error';
 import { Spinner } from '@/components/ui/spinner';
+import { UserSearch } from '@/components/user-search';
 import { eventTypeLabel, eventTypeOptions } from '@/lib/event-types';
 import { flagMark } from '@/lib/flag-catch';
 import { index as events } from '@/routes/events';
@@ -28,6 +29,19 @@ type EventInfo = {
     event_type: number;
     date_start: string;
     date_end: string;
+};
+
+type Person = { id: number; name: string };
+
+/** An admin of this event, with their team here if they're on a roster. */
+type EventAdmin = Person & { team: string | null; global_role: string | null };
+
+/** Someone who could be made an event admin; team is their team at this event. */
+type AdminChoice = Person & {
+    team: string | null;
+    club: string | null;
+    past_admin: boolean;
+    global_role: string | null;
 };
 
 type SignedUpTeam = {
@@ -163,6 +177,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
     const [canEdit, setCanEdit] = useState(false);
     const [canAddTeams, setCanAddTeams] = useState(false);
     const [canAddGames, setCanAddGames] = useState(false);
+    const [canAssignAdmins, setCanAssignAdmins] = useState(false);
+    const [admins, setAdmins] = useState<EventAdmin[]>([]);
+    const [adminChoices, setAdminChoices] = useState<AdminChoice[]>([]);
     const [editing, setEditing] = useState(false);
     const [savingDetails, setSavingDetails] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
@@ -181,7 +198,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
     const liveGames = useLiveGames(`events.${eventId}`);
     const [rosters, setRosters] = useState<Roster[]>([]);
     const [stats, setStats] = useState<EventStats | null>(null);
-    const [tab, setTab] = useState<'event' | 'rosters' | 'stats'>('event');
+    const [tab, setTab] = useState<'event' | 'rosters' | 'stats' | 'staff'>(
+        'event',
+    );
     const [saving, setSaving] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
     const [gameStartOverride, setGameStartOverride] = useState<string | null>(
@@ -217,6 +236,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
             availableTeams: AvailableTeam[];
             games: Game[];
             rosters: Roster[];
+            canAssignAdmins: boolean;
+            admins: EventAdmin[];
+            adminChoices: AdminChoice[];
         }>(`/api/events/${eventId}`).then((data) => {
             setEvent(data.event);
             setTeams(data.teams);
@@ -227,6 +249,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
             setGames(data.games);
             setGamesLoadedAt(Date.now());
             setRosters(data.rosters);
+            setCanAssignAdmins(data.canAssignAdmins);
+            setAdmins(data.admins);
+            setAdminChoices(data.adminChoices);
             add.setData('team_id', '');
         });
     }
@@ -439,6 +464,21 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                 >
                                     Stats
                                 </button>
+                                {canEdit && (
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={tab === 'staff'}
+                                        onClick={() => setTab('staff')}
+                                        className={
+                                            tab === 'staff'
+                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                                : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                        }
+                                    >
+                                        Staff
+                                    </button>
+                                )}
                             </div>
                             {tab === 'rosters' ? (
                                 <Rosters
@@ -448,6 +488,14 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                 />
                             ) : tab === 'stats' ? (
                                 <Stats stats={stats} />
+                            ) : tab === 'staff' ? (
+                                <EventAdmins
+                                    eventId={eventId}
+                                    admins={admins}
+                                    choices={adminChoices}
+                                    canAssign={canAssignAdmins}
+                                    onChanged={loadEvent}
+                                />
                             ) : (
                                 <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
                                     <div className="flex items-center justify-between gap-3 px-6 pt-6">
@@ -1001,6 +1049,152 @@ export default function EventShow({ eventId }: { eventId: number }) {
                 </main>
             </div>
         </>
+    );
+}
+
+/** Admins of this event only; global event admins are set on the admin page. */
+function EventAdmins({
+    eventId,
+    admins,
+    choices,
+    canAssign,
+    onChanged,
+}: {
+    eventId: number;
+    admins: EventAdmin[];
+    choices: AdminChoice[];
+    // Per-event admins see the list; only site and global event admins change it.
+    canAssign: boolean;
+    onChanged: () => Promise<void>;
+}) {
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    async function change(request: Promise<unknown>) {
+        setSaving(true);
+        setError(null);
+
+        try {
+            await request;
+            await onChanged();
+        } catch (failure) {
+            setError(
+                failure instanceof ApiError
+                    ? (Object.values(failure.errors)[0] ??
+                          'Could not save that change.')
+                    : 'Could not save that change.',
+            );
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    function addAdmin(userId: number) {
+        change(
+            api(`/api/events/${eventId}/admins`, {
+                method: 'POST',
+                body: { user_id: userId },
+            }),
+        );
+    }
+
+    return (
+        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                Event admins
+            </h2>
+            {canAssign && (
+                <div className="mt-4">
+                    {/* Choices arrive suggested-first, so suggestions stay on top. */}
+                    <UserSearch
+                        people={choices}
+                        onPick={(person) => addAdmin(person.id)}
+                        // Club is searched but not shown.
+                        searchText={(person) => [
+                            person.name,
+                            person.team,
+                            person.club,
+                        ]}
+                        renderPerson={(person) => (
+                            <>
+                                <p>
+                                    {person.name}
+                                    <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                        {[
+                                            person.team,
+                                            person.past_admin &&
+                                                'Past event admin',
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </span>
+                                </p>
+                                {person.global_role && (
+                                    <p className="text-sm text-[var(--tl-faded)]">
+                                        {person.global_role}
+                                    </p>
+                                )}
+                            </>
+                        )}
+                        actionAriaLabel={(person) =>
+                            `Make ${person.name} an event admin`
+                        }
+                        disabled={saving}
+                        placeholder="Search people to add"
+                        ariaLabel="Search for someone to make an event admin"
+                    />
+                </div>
+            )}
+            {error && <p className="mt-2 text-sm text-red-200">{error}</p>}
+            {admins.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                    No admins for this event only.
+                </p>
+            ) : (
+                <ul className="mt-4 divide-y divide-white/10">
+                    {admins.map((person) => (
+                        <li
+                            key={person.id}
+                            className="flex items-center justify-between gap-3 py-3"
+                        >
+                            <div className="min-w-0">
+                                <p>
+                                    {person.name}
+                                    {person.team && (
+                                        <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                            {person.team}
+                                        </span>
+                                    )}
+                                </p>
+                                {person.global_role && (
+                                    <p className="text-sm text-[var(--tl-faded)]">
+                                        {person.global_role}
+                                    </p>
+                                )}
+                            </div>
+                            {canAssign && (
+                                <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() =>
+                                        change(
+                                            api(
+                                                `/api/events/${eventId}/admins/${person.id}`,
+                                                { method: 'DELETE' },
+                                            ),
+                                        )
+                                    }
+                                    aria-label={`Remove ${person.name} as event admin`}
+                                    className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white disabled:opacity-50"
+                                >
+                                    Remove
+                                </button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
     );
 }
 

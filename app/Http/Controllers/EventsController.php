@@ -8,8 +8,10 @@ use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
 use App\Models\GameEvent;
+use App\Models\Role;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\UserRole;
 use App\Support\ClubAccess;
 use App\Support\GameScores;
 use App\Support\Logo;
@@ -50,8 +52,10 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        $canAddTeams = $this->canAddTeams($record->date_start, $request);
-        $canAddGames = (bool) $request->user()?->canManageEvents() && $this->isTodayOrLater($record->date_end);
+        $canEdit = (bool) $request->user()?->canManageEvents($event);
+        $canAssignAdmins = (bool) $request->user()?->canManageEvents();
+        $canAddTeams = $canEdit && $this->isTodayOrLater($record->date_start);
+        $canAddGames = $canEdit && $this->isTodayOrLater($record->date_end);
 
         $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
@@ -102,12 +106,15 @@ class EventsController extends Controller
                 'date_end' => substr((string) $record->date_end, 0, 10),
             ],
             'teams' => $teams,
-            'canEdit' => (bool) $request->user()?->canManageEvents(),
+            'canEdit' => $canEdit,
             'canAddTeams' => $canAddTeams,
             'canAddGames' => $canAddGames,
             'availableTeams' => $availableTeams,
-            'games' => $games->gamesFor($event, (bool) $request->user()?->canManageEvents()),
+            'games' => $games->gamesFor($event, $canEdit),
             'rosters' => $this->rostersFor($request, $event),
+            'canAssignAdmins' => $canAssignAdmins,
+            'admins' => $canEdit ? $this->adminsFor($event) : [],
+            'adminChoices' => $canAssignAdmins ? $this->adminChoices($event) : [],
         ]);
     }
 
@@ -251,7 +258,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         if (! $this->isTodayOrLater($record->date_start)) {
             return response()->json([
@@ -429,7 +436,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         $data = $request->validate([
             'name' => [
@@ -463,7 +470,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($request->user()?->canManageEvents($event), 403);
 
         $request->validate([
             'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:2048'],
@@ -480,9 +487,97 @@ class EventsController extends Controller
         ]);
     }
 
-    private function canAddTeams(mixed $dateStart, Request $request): bool
+    /** Site admins and global event admins make someone an admin of this event only. */
+    public function assignAdmin(Request $request, int $event): JsonResponse
     {
-        return (bool) $request->user()?->canManageEvents() && $this->isTodayOrLater($dateStart);
+        abort_unless(Event::where('id', $event)->exists(), 404);
+        abort_unless($request->user()?->canManageEvents(), 403);
+
+        $data = $request->validate(['user_id' => ['required', 'integer', 'exists:users,id']]);
+
+        UserRole::firstOrCreate(['user_id' => $data['user_id'], 'role_id' => Role::EVENT_ADMIN, 'club_id' => null, 'event_id' => $event]);
+
+        return response()->json(null, 204);
+    }
+
+    public function removeAdmin(Request $request, int $event, int $user): JsonResponse
+    {
+        abort_unless($request->user()?->canManageEvents(), 403);
+        abort_unless($this->eventAdmins($event)->where('user_id', $user)->delete() > 0, 404);
+
+        return response()->json(null, 204);
+    }
+
+    /** Admins of this event only, not the global event admins. */
+    private function eventAdmins(int $event)
+    {
+        // Qualified, as callers join tables that also have event_id.
+        return UserRole::where('user_roles.role_id', Role::EVENT_ADMIN)->where('user_roles.event_id', $event);
+    }
+
+    /** Everyone who could be made an admin of this event, the likeliest first: on its rosters, then admins of other events. */
+    private function adminChoices(int $event)
+    {
+        // A player is on one team's roster per event.
+        $teamOf = EventRoster::join('teams', 'teams.id', '=', 'event_rosters.team_id')
+            ->where('event_rosters.event_id', $event)
+            ->pluck('teams.name', 'event_rosters.user_id');
+        $pastAdmin = UserRole::where('role_id', Role::EVENT_ADMIN)
+            ->whereNotNull('event_id')
+            ->where('event_id', '!=', $event)
+            ->pluck('user_id')
+            ->flip();
+        $global = $this->globalRoles();
+        // A user belongs to one club at most.
+        $clubOf = ClubUser::join('clubs', 'clubs.id', '=', 'club_user.club_id')->pluck('clubs.name', 'club_user.user_id');
+
+        return User::whereNotIn('id', $this->eventAdmins($event)->select('user_id'))
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            // Stable sort, so names stay in order within each group.
+            ->sortBy(fn ($user) => $teamOf->has($user->id) ? 0 : ($pastAdmin->has($user->id) ? 1 : 2))
+            ->map(fn ($user) => [
+                'id' => (int) $user->id,
+                'name' => $user->name,
+                'team' => $teamOf[$user->id] ?? null,
+                'club' => $clubOf[$user->id] ?? null,
+                'past_admin' => $pastAdmin->has($user->id),
+                'global_role' => $global[$user->id] ?? null,
+            ])
+            ->values();
+    }
+
+    /** Label for each user id who runs every event: site admin wins over global event admin. */
+    private function globalRoles()
+    {
+        return UserRole::whereIn('role_id', [Role::SITE_ADMIN, Role::EVENT_ADMIN])
+            ->whereNull('club_id')
+            ->whereNull('event_id')
+            // Site admin rows come last, so they overwrite in the keyed pluck.
+            ->orderByDesc('role_id')
+            ->pluck('role_id', 'user_id')
+            ->map(fn ($role) => (int) $role === Role::SITE_ADMIN ? 'Site admin' : 'Global event admin');
+    }
+
+    private function adminsFor(int $event)
+    {
+        $global = $this->globalRoles();
+
+        return $this->eventAdmins($event)
+            ->join('users', 'users.id', '=', 'user_roles.user_id')
+            // Their team at this event, if they're on a roster.
+            ->leftJoin('event_rosters', fn ($join) => $join->on('event_rosters.user_id', '=', 'user_roles.user_id')
+                ->where('event_rosters.event_id', $event))
+            ->leftJoin('teams', 'teams.id', '=', 'event_rosters.team_id')
+            ->orderBy('users.name')
+            ->get(['users.id', 'users.name', 'teams.name as team'])
+            ->map(fn ($user) => [
+                'id' => (int) $user->id,
+                'name' => $user->name,
+                'team' => $user->team,
+                'global_role' => $global[$user->id] ?? null,
+            ])
+            ->values();
     }
 
     private function signedUpTeam(int $event, int $team): ?object
@@ -494,13 +589,10 @@ class EventsController extends Controller
             ->first(['teams.id', 'teams.club_id']);
     }
 
+    /** Rosters belong to clubs: site admins and that club's admins only, not event admins. */
     private function canManageRoster(?User $user, mixed $clubId): bool
     {
-        if ($user?->canManageEvents()) {
-            return true;
-        }
-
-        return $clubId !== null && ClubAccess::allows($user, (int) $clubId);
+        return (bool) $user?->is_admin || ($clubId !== null && ClubAccess::allows($user, (int) $clubId));
     }
 
     private function rostersFor(Request $request, int $event)

@@ -2,7 +2,9 @@
 
 namespace Database\Factories;
 
+use App\Models\Role;
 use App\Models\User;
+use App\Models\UserRole;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -34,6 +36,12 @@ class UserFactory extends Factory
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
         ];
+    }
+
+    /** Gives the user a role everywhere: site admin by default. */
+    public function withRole(int $role = Role::SITE_ADMIN): static
+    {
+        return $this->afterCreating(fn (User $user) => UserRole::create(['user_id' => $user->id, 'role_id' => $role]));
     }
 
     /**

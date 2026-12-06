@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Club;
-use App\Models\ClubAdmin;
 use App\Models\ClubUser;
+use App\Models\Role;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\UserRole;
 use App\Support\ClubAccess;
 use App\Support\Logo;
 use App\Support\UkPlaces;
@@ -77,7 +78,8 @@ class ClubsController extends Controller
             ])->id;
 
             if ($data['admin_id'] !== null) {
-                ClubAdmin::create([
+                UserRole::create([
+                    'role_id' => Role::CLUB_ADMIN,
                     'club_id' => $clubId,
                     'user_id' => $data['admin_id'],
                 ]);
@@ -157,7 +159,8 @@ class ClubsController extends Controller
             ], 422);
         }
 
-        ClubAdmin::firstOrCreate([
+        UserRole::firstOrCreate([
+            'role_id' => Role::CLUB_ADMIN,
             'club_id' => $club,
             'user_id' => $user,
         ]);
@@ -169,7 +172,7 @@ class ClubsController extends Controller
     {
         abort_unless($request->user()?->is_admin, 403);
 
-        $removed = ClubAdmin::where('club_id', $club)->where('user_id', $user)->delete();
+        $removed = UserRole::where('role_id', Role::CLUB_ADMIN)->where('club_id', $club)->where('user_id', $user)->delete();
         abort_unless($removed > 0, 404);
 
         return response()->json(null, 204);
@@ -186,7 +189,7 @@ class ClubsController extends Controller
 
         abort_unless($removed > 0, 404);
 
-        ClubAdmin::where('club_id', $club)->where('user_id', $user)->delete();
+        UserRole::where('role_id', Role::CLUB_ADMIN)->where('club_id', $club)->where('user_id', $user)->delete();
 
         return response()->json(null, 204);
     }
@@ -250,7 +253,7 @@ class ClubsController extends Controller
                 'club_type' => (int) $record->club_type,
                 'location' => $record->location,
                 'active' => (bool) $record->active,
-                'admin_ids' => ClubAdmin::where('club_id', $record->id)->pluck('user_id')->map(fn ($id) => (int) $id)->values(),
+                'admin_ids' => UserRole::where('role_id', Role::CLUB_ADMIN)->where('club_id', $record->id)->pluck('user_id')->map(fn ($id) => (int) $id)->values(),
             ],
             'locations' => UkPlaces::all(),
             'teams' => $teams,
