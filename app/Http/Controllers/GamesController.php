@@ -117,7 +117,7 @@ class GamesController extends Controller
 
         abort_unless($this->canTimekeep($request->user(), $game), 403);
 
-        if ($request->input('player_id') === '') {
+        if ($request->input('player_id', '') === '') {
             $request->merge(['player_id' => null]);
         }
 
