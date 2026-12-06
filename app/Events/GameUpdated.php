@@ -19,10 +19,12 @@ class GameUpdated implements ShouldBroadcastNow
         public array $game,
     ) {}
 
-    public function broadcastOn(): Channel
+    /** @return array<int, Channel> */
+    public function broadcastOn(): array
     {
         // Public: clocks and scores are shown to everyone, signed in or not.
-        return new Channel("events.{$this->eventId}");
+        // "board" carries every event's games, for the home board that mixes events.
+        return [new Channel("events.{$this->eventId}"), new Channel('board')];
     }
 
     /**

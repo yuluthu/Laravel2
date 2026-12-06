@@ -259,6 +259,14 @@ export default function EventGame({
     const [gameEvents, setGameEvents] = useState<GameEvent[]>([]);
     const [players, setPlayers] = useState<Player[]>([]);
     const [canEdit, setCanEdit] = useState(false);
+    const [canClaim, setCanClaim] = useState(false);
+    // Admins only: the game's code, and who holds the game (null while it's free).
+    const [timekeeper, setTimekeeper] = useState<{
+        code: string;
+        name: string | null;
+    } | null>(null);
+    const [code, setCode] = useState('');
+    const [codeError, setCodeError] = useState<string | null>(null);
     const [targetScore, setTargetScore] = useState<number | null>(null);
     const [saving, setSaving] = useState<string | null>(null);
     const [pageError, setPageError] = useState<string | null>(null);
@@ -286,6 +294,8 @@ export default function EventGame({
             game: Game;
             targetScore: number | null;
             canEdit: boolean;
+            canClaim: boolean;
+            timekeeper: { code: string; name: string | null } | null;
             gameEvents: GameEvent[];
             players: Player[];
         }>(`/api/events/${eventId}/games/${gameId}`).then((data) => {
@@ -294,6 +304,8 @@ export default function EventGame({
             stopwatch.load(data.game.clock);
             setTargetScore(data.targetScore);
             setCanEdit(data.canEdit);
+            setCanClaim(data.canClaim);
+            setTimekeeper(data.timekeeper);
             setGameEvents(data.gameEvents);
             setPlayers(data.players);
 
@@ -301,13 +313,11 @@ export default function EventGame({
         });
     }
 
-    // Follow clock changes made on any scorer's screen, including this one's echo.
-    useGameUpdates(eventId, (update) => {
+    // Reload on any change from any scorer's screen (including this one's echo):
+    // the update carries the clock but not the event list the score is counted from.
+    useGameUpdates(`events.${eventId}`, (update) => {
         if (update.game_id === gameId) {
-            stopwatch.load(update.clock);
-            setGame((current) =>
-                current ? { ...current, started: update.started } : current,
-            );
+            loadGame();
         }
     });
 
@@ -389,6 +399,37 @@ export default function EventGame({
             // Put the timer back as the server has it.
             loadGame();
         }
+    }
+
+    async function claimGame(event: FormEvent) {
+        event.preventDefault();
+        setCodeError(null);
+
+        try {
+            await api(`/api/events/${eventId}/games/${gameId}/timekeeper`, {
+                method: 'POST',
+                body: { code },
+            });
+            setCode('');
+            await loadGame();
+        } catch (error) {
+            setCodeError(
+                error instanceof ApiError && error.status === 429
+                    ? 'Too many tries. Wait a minute and try again.'
+                    : error instanceof ApiError && error.errors.code
+                      ? error.errors.code
+                      : 'That code could not be checked. Please try again.',
+            );
+            // Someone else may have taken the game meanwhile; that hides the box.
+            loadGame();
+        }
+    }
+
+    async function unlockGame() {
+        await api(`/api/events/${eventId}/games/${gameId}/timekeeper`, {
+            method: 'DELETE',
+        });
+        await loadGame();
     }
 
     async function removeGameEvent(gameEventId: number) {
@@ -523,12 +564,37 @@ export default function EventGame({
             >
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
-                    <Link
-                        href={eventShow(eventId)}
-                        className="text-sm text-[var(--tl-primary)] hover:text-white"
-                    >
-                        {eventName}
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <Link
+                            href={eventShow(eventId)}
+                            className="text-sm text-[var(--tl-primary)] hover:text-white"
+                        >
+                            {eventName}
+                        </Link>
+                        {timekeeper && (
+                            <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--tl-faded)]">
+                                <span>
+                                    Code{' '}
+                                    <span className="font-mono font-semibold tracking-widest text-[var(--tl-text)]">
+                                        {timekeeper.code}
+                                    </span>
+                                </span>
+                                {timekeeper.name && (
+                                    <>
+                                        <span className="text-[var(--tl-dark)]">·</span>
+                                        <span>Timekept by {timekeeper.name}</span>
+                                        <button
+                                            type="button"
+                                            onClick={unlockGame}
+                                            className="h-7 rounded-full border border-white/15 px-3 hover:text-white"
+                                        >
+                                            Unlock
+                                        </button>
+                                    </>
+                                )}
+                            </p>
+                        )}
+                    </div>
                     {game && (
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
                             <div className="flex items-start justify-between gap-3 px-6 pt-6">
@@ -591,6 +657,41 @@ export default function EventGame({
                                 >
                                     {pageError}
                                 </p>
+                            )}
+                            {canClaim && (
+                                <form
+                                    onSubmit={claimGame}
+                                    className="mt-6 flex flex-col items-center gap-2"
+                                >
+                                    <label
+                                        htmlFor="timekeeper-code"
+                                        className="text-sm text-[var(--tl-faded)]"
+                                    >
+                                        Enter the timekeeper code
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            id="timekeeper-code"
+                                            value={code}
+                                            onChange={(e) => setCode(e.target.value)}
+                                            autoComplete="off"
+                                            autoCapitalize="characters"
+                                            className={`${fieldClass} w-32 text-center font-mono tracking-widest uppercase`}
+                                        />
+                                        <button
+                                            type="submit"
+                                            disabled={code.trim() === ''}
+                                            className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                        >
+                                            Timekeep
+                                        </button>
+                                    </div>
+                                    {codeError && (
+                                        <p role="alert" className="text-sm text-red-200">
+                                            {codeError}
+                                        </p>
+                                    )}
+                                </form>
                             )}
                             {recording && (
                                 <div className="mt-6 flex flex-col items-center gap-3">

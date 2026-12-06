@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\GameUpdated;
 use App\Models\Event;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
@@ -10,6 +11,7 @@ use App\Models\GameEvent;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event as Events;
 use Tests\TestCase;
 
 class GameEventsTest extends TestCase
@@ -139,6 +141,78 @@ class GameEventsTest extends TestCase
         $this->actingAs($this->player)
             ->patchJson($this->url($goal), ['shirt_number' => 7])
             ->assertForbidden();
+    }
+
+    public function test_editing_or_releasing_tells_other_screens(): void
+    {
+        Events::fake([GameUpdated::class]);
+        $card = GameEvent::create(['game_id' => $this->game->id, 'team_id' => $this->team->id, 'type_id' => GameEvent::YELLOW_CARD, 'reverted' => 0]);
+        $this->actingAs($this->admin);
+
+        $this->patchJson($this->url($card), ['reason' => 'Late tackle'])->assertOk();
+        $this->postJson($this->url($card).'/release')->assertNoContent();
+
+        Events::assertDispatchedTimes(GameUpdated::class, 2);
+    }
+
+    public function test_a_flag_catch_sets_the_target_and_the_game_ends_on_it(): void
+    {
+        $this->actingAs($this->admin);
+        $home = $this->team->id;
+        $away = (int) $this->game->team_b_id;
+        $record = fn (int $team, string $type) => $this->postJson(
+            "/api/events/{$this->event->id}/games/{$this->game->id}/events",
+            ['type' => $type, 'team_id' => $team, 'player_id' => '', 'minute' => 25, 'second' => 0],
+        )->assertCreated()->json('id');
+        $game = fn () => $this->getJson("/api/events/{$this->event->id}/games/{$this->game->id}")->json();
+
+        // Away leads 3-0; the catch levels it at 3-3, so play goes on to 3 more than away had: 6.
+        foreach (range(1, 3) as $_) {
+            $record($away, 'goal');
+        }
+        $record($home, 'flag_catch');
+        $this->assertSame(6, $game()['targetScore']);
+        $this->assertFalse($game()['game']['finished']);
+
+        $record($home, 'goal');
+        $record($home, 'goal');
+        $this->assertFalse($game()['game']['finished']);
+        $last = $record($home, 'goal');
+        $this->assertTrue($game()['game']['finished']);
+
+        // Removing the goal that reached the target reopens the game.
+        $this->deleteJson("/api/events/{$this->event->id}/games/{$this->game->id}/events/{$last}")->assertNoContent();
+        $this->assertFalse($game()['game']['finished']);
+    }
+
+    public function test_a_flag_catch_that_puts_the_catcher_ahead_ends_the_game(): void
+    {
+        $this->actingAs($this->admin)
+            ->postJson("/api/events/{$this->event->id}/games/{$this->game->id}/events", ['type' => 'flag_catch', 'team_id' => $this->team->id, 'player_id' => '', 'minute' => 25, 'second' => 0])
+            ->assertCreated();
+
+        $this->assertNotNull($this->game->fresh()->finished_at);
+    }
+
+    public function test_the_flag_is_caught_once_and_a_finished_game_takes_no_events(): void
+    {
+        $this->actingAs($this->admin);
+        $away = (int) $this->game->team_b_id;
+        $post = fn (int $team, string $type) => $this->postJson(
+            "/api/events/{$this->event->id}/games/{$this->game->id}/events",
+            ['type' => $type, 'team_id' => $team, 'player_id' => '', 'minute' => 25, 'second' => 0],
+        );
+
+        // Away leads 3-0, so home's catch sets a target instead of ending the game.
+        foreach (range(1, 3) as $_) {
+            $post($away, 'goal')->assertCreated();
+        }
+        $post($this->team->id, 'flag_catch')->assertCreated();
+        $post($away, 'flag_catch')->assertStatus(422)->assertJsonPath('errors.type.0', 'The flag has already been caught.');
+
+        $this->game->forceFill(['finished_at' => now()])->save();
+        $post($away, 'goal')->assertStatus(422)->assertJsonPath('errors.type.0', 'That game has finished.');
+        $this->assertSame(4, GameEvent::where('game_id', $this->game->id)->count());
     }
 
     public function test_a_shirt_number_is_unique_within_a_team_roster(): void

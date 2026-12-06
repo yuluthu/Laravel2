@@ -30,24 +30,22 @@ export type LiveClock = {
 /** A live game update and the client time it arrived. */
 export type LiveGame = GameUpdate & LiveClock;
 
-/** Listen to an event's channel for game changes, and run a callback for each. */
+/**
+ * Listen for game changes and run a callback for each. The channel is
+ * `events.{id}` for one event's games, or `board` for every event's.
+ */
 export function useGameUpdates(
-    eventId: number,
+    channel: string,
     onUpdate: (update: GameUpdate) => void,
 ) {
-    useEchoPublic<GameUpdate>(
-        `events.${eventId}`,
-        'GameUpdated',
-        onUpdate,
-        [eventId],
-    );
+    useEchoPublic<GameUpdate>(channel, 'GameUpdated', onUpdate, [channel]);
 }
 
-/** The latest websocket update for each game in an event, by game id. */
-export function useLiveGames(eventId: number): Record<number, LiveGame> {
+/** The latest websocket update for each game on a channel, by game id. */
+export function useLiveGames(channel: string): Record<number, LiveGame> {
     const [games, setGames] = useState<Record<number, LiveGame>>({});
 
-    useGameUpdates(eventId, (update) =>
+    useGameUpdates(channel, (update) =>
         setGames((current) => ({
             ...current,
             [update.game_id]: { ...update, since: Date.now() },

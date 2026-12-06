@@ -63,6 +63,8 @@ type Game = {
     team_a_score: number | null;
     team_b_score: number | null;
     flag_catch_team_id: number | null;
+    // Only sent to admins, so they can write the day's codes down.
+    timekeeper_code?: string;
     team_a: GameSide;
     team_b: GameSide;
 };
@@ -184,7 +186,7 @@ export default function EventShow({
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
     const [games, setGames] = useState<Game[]>([]);
     const [gamesLoadedAt, setGamesLoadedAt] = useState(0);
-    const liveGames = useLiveGames(eventId);
+    const liveGames = useLiveGames(`events.${eventId}`);
     const [rosters, setRosters] = useState<Roster[]>([]);
     const [stats, setStats] = useState<EventStats | null>(null);
     const [tab, setTab] = useState<'event' | 'rosters' | 'stats'>('event');
@@ -1465,6 +1467,15 @@ function GameTile({
                         href={`/events/${eventId}/games/${game.id}`}
                         className="block p-5 hover:bg-white/5"
                     >
+                    {/* Its own line above the second team, so it never covers a logo. */}
+                    {game.timekeeper_code && (
+                        <p className="-mt-2 mb-1 text-right text-xs text-[var(--tl-faded)]">
+                            Code{' '}
+                            <span className="font-mono font-semibold tracking-widest text-[var(--tl-text)]">
+                                {game.timekeeper_code}
+                            </span>
+                        </p>
+                    )}
                     <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                             <ClubMark

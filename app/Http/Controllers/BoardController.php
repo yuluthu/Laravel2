@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
-use App\Models\EventRoster;
 use App\Models\Game;
 use App\Models\Team;
 use App\Support\GameClock;
@@ -25,9 +24,10 @@ class BoardController extends Controller
     }
 
     /**
+     * The next games from every event, soonest first; the page groups them by event.
+     *
      * @return array{
-     *     event_id: int|null,
-     *     event: string,
+     *     events: array<int, array{id: int, name: string}>,
      *     polled_at: string,
      *     teams: array<int, array{id: int, name: string, logo: string|null}>,
      *     fixtures: array<int, array{
@@ -48,8 +48,7 @@ class BoardController extends Controller
     public function payload(bool $roster = false, ?int $userId = null): array
     {
         $empty = [
-            'event_id' => null,
-            'event' => '',
+            'events' => [],
             'polled_at' => now()->toIso8601String(),
             'teams' => [],
             'fixtures' => [],
@@ -60,64 +59,54 @@ class BoardController extends Controller
                 ->select('teams.id', 'teams.name', 'clubs.logo')
                 ->orderBy('teams.name')
                 ->get();
-            $latest = Event::whereDate('date_start', '<=', today())->orderByDesc('date_start')->orderByDesc('id')->first(['id','name']) ?? Event::orderBy('date_start')->first(['id','name']);
-
-            if ($latest === null || $teams->isEmpty()) {
-                return $empty;
-            }
 
             $games = Game::select('games.*')
                 ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id')
-                ->where('event_id', (string) $latest->id)
-                ->where('start_time', '>=', now()->subHour())
+                ->where('start_time', '>=', now()->subHour(3))
+                ->when($roster, fn ($query) => $query->whereExists(fn ($rostered) => $rostered
+                    // Only games of a team the user is on the roster for, at that game's event.
+                    ->from('event_rosters')
+                    ->whereColumn('event_rosters.event_id', 'games.event_id')
+                    ->where('event_rosters.user_id', $userId ?? 0)
+                    ->where(fn ($team) => $team
+                        ->whereColumn('event_rosters.team_id', 'games.team_a_id')
+                        ->orWhereColumn('event_rosters.team_id', 'games.team_b_id'))))
                 ->orderBy('start_time')
-                ->limit(8);
-
-            if ($roster) {
-                $teamIds = $userId === null
-                    ? collect()
-                    : EventRoster::where('event_id', $latest->id)
-                        ->where('user_id', $userId)
-                        ->pluck('team_id');
-
-                $games = $teamIds->isEmpty()
-                    ? collect()
-                    : $games->where(function ($query) use ($teamIds) {
-                        $query->whereIn('team_a_id', $teamIds)->orWhereIn('team_b_id', $teamIds);
-                    })->get();
-            } else {
-                $games = $games->get();
-            }
+                ->orderBy('id')
+                ->limit(8)
+                ->get();
 
             $goals = GameScores::forGames($games->pluck('id'));
+            // In the order their first game comes up.
+            $eventIds = $games->pluck('event_id')->map(fn ($id) => (int) $id)->unique()->values();
+            $names = Event::whereIn('id', $eventIds)->pluck('name', 'id');
 
             return [
-                    'event_id' => (int) $latest->id,
-                    'event' => $latest->name,
-                    'polled_at' => now()->toIso8601String(),
-                    'teams' => $teams->map(fn ($team) => [
-                        'id' => (int) $team->id,
-                        'name' => $team->name,
-                        'logo' => Logo::url($team->logo),
-                    ])->values()->all(),
-                    'fixtures' => $games->map(function ($game) use ($goals) {
-                        $kickoff = Carbon::parse($game->start_time);
+                'events' => $eventIds->map(fn (int $id) => ['id' => $id, 'name' => $names[$id] ?? 'Event'])->all(),
+                'polled_at' => now()->toIso8601String(),
+                'teams' => $teams->map(fn ($team) => [
+                    'id' => (int) $team->id,
+                    'name' => $team->name,
+                    'logo' => Logo::url($team->logo),
+                ])->values()->all(),
+                'fixtures' => $games->map(function ($game) use ($goals) {
+                    $kickoff = Carbon::parse($game->start_time);
 
-                        return [
-                            'game_id' => (int) $game->id,
-                            'event_id' => (int) $game->event_id,
-                            'group' => 'Fixture',
-                            'team_a_id' => (int) $game->team_a_id,
-                            'team_b_id' => (int) $game->team_b_id,
-                            'team_a_score' => $goals[(int) $game->id][(int) $game->team_a_id] ?? 0,
-                            'team_b_score' => $goals[(int) $game->id][(int) $game->team_b_id] ?? 0,
-                            'flag_catch_team_id' => $game->flag_catch_team_id === null ? null : (int) $game->flag_catch_team_id,
-                            'when' => $kickoff->format('D · H:i'),
-                            'live' => $kickoff->lessThanOrEqualTo(now()),
-                            'clock' => $game->started_at === null ? null : GameClock::payload($game),
-                        ];
-                    })->values()->all(),
-                ];
+                    return [
+                        'game_id' => (int) $game->id,
+                        'event_id' => (int) $game->event_id,
+                        'group' => 'Fixture',
+                        'team_a_id' => (int) $game->team_a_id,
+                        'team_b_id' => (int) $game->team_b_id,
+                        'team_a_score' => $goals[(int) $game->id][(int) $game->team_a_id] ?? 0,
+                        'team_b_score' => $goals[(int) $game->id][(int) $game->team_b_id] ?? 0,
+                        'flag_catch_team_id' => $game->flag_catch_team_id === null ? null : (int) $game->flag_catch_team_id,
+                        'when' => $kickoff->format('D · H:i'),
+                        'live' => $kickoff->lessThanOrEqualTo(now()),
+                        'clock' => $game->started_at === null ? null : GameClock::payload($game),
+                    ];
+                })->values()->all(),
+            ];
         } catch (Throwable $e) {
             // The home page still renders, with an empty board, when the database is unreachable.
             report($e);
