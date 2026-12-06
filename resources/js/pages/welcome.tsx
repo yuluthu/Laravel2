@@ -2,7 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
 import Board from '@/components/board';
-import type {BoardData} from '@/components/board';
+import type { BoardData } from '@/components/board';
 import { index as events } from '@/routes/events';
 
 const theme = {
@@ -13,7 +13,7 @@ const theme = {
     colour_text: 'f4f1ea',
     colour_text_faded: 'c5ccc0',
     colour_highlight: '5c375c',
-}
+};
 
 type Board = BoardData;
 
@@ -43,16 +43,23 @@ export default function Welcome({
                 <AppHeader />
 
                 <main id="top">
-                    <section className={`mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 lg:grid-cols-[1.1fr_0.9fr] lg:py-24`}>
+                    <section
+                        className={`mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 lg:grid-cols-[1.1fr_0.9fr] lg:py-24`}
+                    >
                         <div>
-                            <p className={`mb-4 inline-flex items-center gap-2 rounded-full border border-[color-mix(in_srgb,var(--tl-primary)_30%,transparent)] bg-[color-mix(in_srgb,var(--tl-primary)_10%,transparent)] px-3 py-1 text-xs font-medium tracking-wide text-[var(--tl-primary)] uppercase`}>
+                            <p
+                                className={`mb-4 inline-flex items-center gap-2 rounded-full border border-[color-mix(in_srgb,var(--tl-primary)_30%,transparent)] bg-[color-mix(in_srgb,var(--tl-primary)_10%,transparent)] px-3 py-1 text-xs font-medium tracking-wide text-[var(--tl-primary)] uppercase`}
+                            >
                                 For clubs, leagues, and one-off cups
                             </p>
                             <h1 className="max-w-xl text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
                                 {import.meta.env.VITE_APP_NAME}
                             </h1>
-                            <p className={`mt-5 max-w-lg text-lg leading-relaxed text-[var(--tl-text)]`}>
-                                Recreating quadball scheduler but making it mine.
+                            <p
+                                className={`mt-5 max-w-lg text-lg leading-relaxed text-[var(--tl-text)]`}
+                            >
+                                Recreating quadball scheduler but making it
+                                mine.
                             </p>
                             <div className="mt-8 flex flex-wrap items-center gap-3">
                                 <Link
@@ -64,13 +71,14 @@ export default function Welcome({
                             </div>
                         </div>
 
-                            <Board initial={board} logos />
+                        <Board initial={board} logos />
                     </section>
-
                 </main>
 
                 <footer className="border-t border-white/10">
-                    <div className={`mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-sm text-[var(--tl-faded)] sm:flex-row sm:items-center sm:justify-between`}>
+                    <div
+                        className={`mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-sm text-[var(--tl-faded)] sm:flex-row sm:items-center sm:justify-between`}
+                    >
                         <p>{import.meta.env.VITE_APP_NAME}</p>
                         <p>Clubs, teams, fixtures.</p>
                     </div>

@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
-import { useEffect, useState    } from 'react';
-import type {CSSProperties, FormEvent, ReactNode} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { api, ApiError } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { teams as clubTeams } from '@/routes/clubs';
@@ -121,8 +121,8 @@ export default function AdminIndex() {
             setFormError(
                 error instanceof ApiError
                     ? (error.errors.email ??
-                      error.errors.name ??
-                      'Could not add that user.')
+                          error.errors.name ??
+                          'Could not add that user.')
                     : 'Could not add that user.',
             );
         } finally {
@@ -201,9 +201,7 @@ export default function AdminIndex() {
                             >
                                 <input
                                     value={name}
-                                    onChange={(e) =>
-                                        setName(e.target.value)
-                                    }
+                                    onChange={(e) => setName(e.target.value)}
                                     placeholder="Name"
                                     required
                                     className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
@@ -211,9 +209,7 @@ export default function AdminIndex() {
                                 <input
                                     type="email"
                                     value={email}
-                                    onChange={(e) =>
-                                        setEmail(e.target.value)
-                                    }
+                                    onChange={(e) => setEmail(e.target.value)}
                                     placeholder="Email address (optional)"
                                     className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
                                 />
@@ -315,13 +311,7 @@ function Stat({ label, value }: { label: string; value?: number }) {
     );
 }
 
-function Panel({
-    title,
-    children,
-}: {
-    title: string;
-    children: ReactNode;
-}) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
     return (
         <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">

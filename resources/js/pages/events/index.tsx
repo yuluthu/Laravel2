@@ -1,13 +1,10 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { useEffect, useState   } from 'react';
-import type {CSSProperties, FormEvent} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
-import {
-    eventTypeLabel,
-    eventTypeOptions,
-} from '@/lib/event-types';
+import { eventTypeLabel, eventTypeOptions } from '@/lib/event-types';
 import { show as eventShow } from '@/routes/events';
 
 const themeStyle = {
@@ -71,12 +68,12 @@ export default function EventsIndex() {
     });
 
     function loadEvents() {
-        api<{ events: EventInfo[]; canCreate: boolean }>(
-            '/api/events',
-        ).then((data) => {
-            setEvents(data.events);
-            setCanCreate(data.canCreate);
-        });
+        api<{ events: EventInfo[]; canCreate: boolean }>('/api/events').then(
+            (data) => {
+                setEvents(data.events);
+                setCanCreate(data.canCreate);
+            },
+        );
     }
 
     useEffect(() => {
@@ -155,10 +152,7 @@ export default function EventsIndex() {
                                     <input
                                         value={add.data.name}
                                         onChange={(e) =>
-                                            add.setData(
-                                                'name',
-                                                e.target.value,
-                                            )
+                                            add.setData('name', e.target.value)
                                         }
                                         placeholder="Event name"
                                         className={`${fieldClass} w-full`}
@@ -272,32 +266,30 @@ export default function EventsIndex() {
                                     href={eventShow(event.id)}
                                     className="block rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6 hover:border-[var(--tl-primary)]"
                                 >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="flex items-center gap-3">
-                                        {event.logo && (
-                                            <img
-                                                src={event.logo}
-                                                alt=""
-                                                className="h-12 w-12 rounded-2xl object-cover"
-                                            />
-                                        )}
-                                        <h2 className="text-xl font-semibold">
-                                            {event.name}
-                                        </h2>
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="flex items-center gap-3">
+                                            {event.logo && (
+                                                <img
+                                                    src={event.logo}
+                                                    alt=""
+                                                    className="h-12 w-12 rounded-2xl object-cover"
+                                                />
+                                            )}
+                                            <h2 className="text-xl font-semibold">
+                                                {event.name}
+                                            </h2>
+                                        </div>
+                                        <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
+                                            {eventTypeLabel(event.event_type)}
+                                        </span>
                                     </div>
-                                    <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
-                                        {eventTypeLabel(
-                                            event.event_type,
-                                        )}
-                                    </span>
-                                </div>
-                                <p className="mt-3 text-sm text-[var(--tl-faded)]">
-                                    {formatDate(event.date_start)}
-                                    <span className="mx-2 text-[var(--tl-dark)]">
-                                        –
-                                    </span>
-                                    {formatDate(event.date_end)}
-                                </p>
+                                    <p className="mt-3 text-sm text-[var(--tl-faded)]">
+                                        {formatDate(event.date_start)}
+                                        <span className="mx-2 text-[var(--tl-dark)]">
+                                            –
+                                        </span>
+                                        {formatDate(event.date_end)}
+                                    </p>
                                 </Link>
                             </li>
                         ))}

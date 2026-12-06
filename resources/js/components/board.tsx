@@ -161,7 +161,10 @@ export default function Board({
                             </Link>
                             <ul className="space-y-2">
                                 {fixtures
-                                    .filter((fixture) => fixture.event_id === event.id)
+                                    .filter(
+                                        (fixture) =>
+                                            fixture.event_id === event.id,
+                                    )
                                     .map(fixtureRow)}
                             </ul>
                         </div>

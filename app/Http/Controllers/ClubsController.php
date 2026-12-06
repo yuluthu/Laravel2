@@ -11,6 +11,7 @@ use App\Support\Logo;
 use App\Support\UkPlaces;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -20,12 +21,12 @@ class ClubsController extends Controller
     public function index(Request $request): JsonResponse
     {
         $clubs = Club::select([
-                'clubs.id',
-                'clubs.name',
-                'clubs.logo',
-                'clubs.club_type',
-                'clubs.active',
-            ])
+            'clubs.id',
+            'clubs.name',
+            'clubs.logo',
+            'clubs.club_type',
+            'clubs.active',
+        ])
             ->selectRaw('(select count(*) from teams where teams.club_id = clubs.id) as teams_count')
             ->selectRaw('(select count(*) from club_user where club_user.club_id = clubs.id) as players_count')
             ->orderBy('clubs.name')
@@ -182,7 +183,7 @@ class ClubsController extends Controller
         $record = Club::where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active', 'admin_id']);
 
         if ($record === null) {
-            throw new NotFoundHttpException();
+            throw new NotFoundHttpException;
         }
 
         $teams = Team::where('club_id', $club)
@@ -288,7 +289,7 @@ class ClubsController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, array{id: int, name: string}>
+     * @return Collection<int, array{id: int, name: string}>
      */
     private function adminChoices()
     {

@@ -1,7 +1,7 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
-import { useEffect, useState   } from 'react';
-import type {CSSProperties, FormEvent} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -224,7 +224,8 @@ function ClubTeamsEditor({
 
                     if (error instanceof ApiError) {
                         errors[team.id] =
-                            error.errors.name ?? 'That team could not be saved.';
+                            error.errors.name ??
+                            'That team could not be saved.';
                     }
                 }
             }
@@ -332,7 +333,11 @@ function ClubTeamsEditor({
                                         </label>
                                         {(logoPreview || club.logo) && (
                                             <img
-                                                src={logoPreview ?? club.logo ?? ''}
+                                                src={
+                                                    logoPreview ??
+                                                    club.logo ??
+                                                    ''
+                                                }
                                                 alt=""
                                                 className="mt-2 size-40 rounded-2xl object-contain"
                                             />
@@ -426,7 +431,10 @@ function ClubTeamsEditor({
                                                 Select a town or city
                                             </option>
                                             {locations.map((place) => (
-                                                <option key={place} value={place}>
+                                                <option
+                                                    key={place}
+                                                    value={place}
+                                                >
                                                     {place}
                                                 </option>
                                             ))}
@@ -465,12 +473,13 @@ function ClubTeamsEditor({
                                                 ))}
                                             </select>
                                             <InputError
-                                                message={details.errors.admin_id}
+                                                message={
+                                                    details.errors.admin_id
+                                                }
                                                 className="mt-2"
                                             />
                                         </div>
                                     )}
-
                                 </div>
                             </form>
                         ) : (
@@ -540,34 +549,40 @@ function ClubTeamsEditor({
                                     <ul className="mt-4 divide-y divide-white/10">
                                         {teamList.map((team) => (
                                             <TeamRow
-                                            key={team.id}
-                                            team={team}
-                                            error={teamErrors[team.id]}
-                                            onName={(name) => {
-                                                setTeamErrors((current) => {
-                                                    const next = { ...current };
-                                                    delete next[team.id];
+                                                key={team.id}
+                                                team={team}
+                                                error={teamErrors[team.id]}
+                                                onName={(name) => {
+                                                    setTeamErrors((current) => {
+                                                        const next = {
+                                                            ...current,
+                                                        };
+                                                        delete next[team.id];
 
-                                                    return next;
-                                                });
-                                                setTeamList((current) =>
-                                                    current.map((item) =>
-                                                        item.id === team.id
-                                                            ? { ...item, name }
-                                                            : item,
-                                                    ),
-                                                );
-                                            }}
-                                            onRemoved={() =>
-                                                setTeamList((current) =>
-                                                    current.filter(
-                                                        (item) =>
-                                                            item.id !== team.id,
-                                                    ),
-                                                )
-                                            }
-                                            onDeleteError={setDeleteError}
-                                        />
+                                                        return next;
+                                                    });
+                                                    setTeamList((current) =>
+                                                        current.map((item) =>
+                                                            item.id === team.id
+                                                                ? {
+                                                                      ...item,
+                                                                      name,
+                                                                  }
+                                                                : item,
+                                                        ),
+                                                    );
+                                                }}
+                                                onRemoved={() =>
+                                                    setTeamList((current) =>
+                                                        current.filter(
+                                                            (item) =>
+                                                                item.id !==
+                                                                team.id,
+                                                        ),
+                                                    )
+                                                }
+                                                onDeleteError={setDeleteError}
+                                            />
                                         ))}
                                         {draftOpen && (
                                             <NewTeamRow
@@ -624,7 +639,8 @@ function ClubTeamsEditor({
                                                 className="flex items-center justify-between gap-3 py-3"
                                             >
                                                 <span>{member.name}</span>
-                                                {member.id === club.admin_id && (
+                                                {member.id ===
+                                                    club.admin_id && (
                                                     <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
                                                         Club admin
                                                     </span>
