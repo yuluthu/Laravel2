@@ -10,6 +10,7 @@ use App\Models\Game;
 use App\Models\GameEvent;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\ClubAccess;
 use App\Support\GameScores;
 use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
@@ -36,7 +37,7 @@ class EventsController extends Controller
 
         return response()->json([
             'events' => $events,
-            'canCreate' => (bool) $request->user()?->is_admin,
+            'canCreate' => (bool) $request->user()?->canManageEvents(),
         ]);
     }
 
@@ -50,7 +51,7 @@ class EventsController extends Controller
         }
 
         $canAddTeams = $this->canAddTeams($record->date_start, $request);
-        $canAddGames = (bool) $request->user()?->is_admin && $this->isTodayOrLater($record->date_end);
+        $canAddGames = (bool) $request->user()?->canManageEvents() && $this->isTodayOrLater($record->date_end);
 
         $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
@@ -101,11 +102,11 @@ class EventsController extends Controller
                 'date_end' => substr((string) $record->date_end, 0, 10),
             ],
             'teams' => $teams,
-            'canEdit' => (bool) $request->user()?->is_admin,
+            'canEdit' => (bool) $request->user()?->canManageEvents(),
             'canAddTeams' => $canAddTeams,
             'canAddGames' => $canAddGames,
             'availableTeams' => $availableTeams,
-            'games' => $games->gamesFor($event, (bool) $request->user()?->is_admin),
+            'games' => $games->gamesFor($event, (bool) $request->user()?->canManageEvents()),
             'rosters' => $this->rostersFor($request, $event),
         ]);
     }
@@ -250,7 +251,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         if (! $this->isTodayOrLater($record->date_start)) {
             return response()->json([
@@ -295,7 +296,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($this->canManageRoster($request->user(), $signedUp->admin_id === null ? null : (int) $signedUp->admin_id), 403);
+        abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
@@ -336,7 +337,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($this->canManageRoster($request->user(), $signedUp->admin_id === null ? null : (int) $signedUp->admin_id), 403);
+        abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
         $entry = EventRoster::where('event_id', $event)
             ->where('team_id', $team)
@@ -376,7 +377,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($this->canManageRoster($request->user(), $signedUp->admin_id === null ? null : (int) $signedUp->admin_id), 403);
+        abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
         $removed = EventRoster::where('event_id', $event)
             ->where('team_id', $team)
@@ -390,7 +391,7 @@ class EventsController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'between:5,255', 'unique:events,name'],
@@ -428,7 +429,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         $data = $request->validate([
             'name' => [
@@ -462,7 +463,7 @@ class EventsController extends Controller
             throw new NotFoundHttpException;
         }
 
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         $request->validate([
             'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:2048'],
@@ -481,7 +482,7 @@ class EventsController extends Controller
 
     private function canAddTeams(mixed $dateStart, Request $request): bool
     {
-        return (bool) $request->user()?->is_admin && $this->isTodayOrLater($dateStart);
+        return (bool) $request->user()?->canManageEvents() && $this->isTodayOrLater($dateStart);
     }
 
     private function signedUpTeam(int $event, int $team): ?object
@@ -490,20 +491,16 @@ class EventsController extends Controller
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
             ->where('event_teams.event_id', $event)
             ->where('teams.id', $team)
-            ->first(['teams.id', 'teams.club_id', 'clubs.admin_id']);
+            ->first(['teams.id', 'teams.club_id']);
     }
 
-    private function canManageRoster(mixed $user, ?int $adminId): bool
+    private function canManageRoster(?User $user, mixed $clubId): bool
     {
-        if ($user === null) {
-            return false;
-        }
-
-        if ($user->is_admin) {
+        if ($user?->canManageEvents()) {
             return true;
         }
 
-        return $adminId !== null && $adminId === (int) $user->id;
+        return $clubId !== null && ClubAccess::allows($user, (int) $clubId);
     }
 
     private function rostersFor(Request $request, int $event)
@@ -512,7 +509,7 @@ class EventsController extends Controller
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
             ->where('event_teams.event_id', $event)
             ->orderBy('teams.name')
-            ->get(['teams.id', 'teams.name', 'teams.club_id', 'clubs.name as club_name', 'clubs.logo as club_logo', 'clubs.admin_id']);
+            ->get(['teams.id', 'teams.name', 'teams.club_id', 'clubs.name as club_name', 'clubs.logo as club_logo']);
 
         $rosterRows = EventRoster::join('users', 'users.id', '=', 'event_rosters.user_id')
             ->where('event_rosters.event_id', $event)
@@ -544,7 +541,7 @@ class EventsController extends Controller
         }
 
         return $teams->map(function ($team) use ($request, $playersByTeam, $taken, $membersByClub) {
-            $canManage = $this->canManageRoster($request->user(), $team->admin_id === null ? null : (int) $team->admin_id);
+            $canManage = $this->canManageRoster($request->user(), $team->club_id);
             $available = [];
 
             if ($canManage && $team->club_id !== null) {

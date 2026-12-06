@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use App\Models\Club;
+use App\Models\ClubAdmin;
 use App\Models\User;
 
 class ClubAccess
@@ -17,6 +17,6 @@ class ClubAccess
             return true;
         }
 
-        return (int) Club::where('id', $clubId)->value('admin_id') === (int) $user->id;
+        return ClubAdmin::where('club_id', $clubId)->where('user_id', $user->id)->exists();
     }
 }

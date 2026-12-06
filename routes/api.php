@@ -20,11 +20,12 @@ Route::get('/events/{event}/games/{game}', [GamesController::class, 'showGame'])
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/admin', [AdminController::class, 'show'])->name('api.admin');
     Route::post('/admin/users', [AdminController::class, 'storeUser'])->name('api.admin.users.store');
-    Route::post('/admin/users/{user}/admin', [AdminController::class, 'makeAdmin'])->name('api.admin.users.admin');
+    Route::put('/admin/users/{user}/roles', [AdminController::class, 'updateRoles'])->name('api.admin.users.roles');
     Route::post('/clubs', [ClubsController::class, 'store'])->name('api.clubs.store');
     Route::patch('/clubs/{club}', [ClubsController::class, 'update'])->name('api.clubs.update');
     Route::post('/clubs/{club}/users', [ClubsController::class, 'attachUser'])->name('api.clubs.users.store');
     Route::post('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'assignAdmin'])->name('api.clubs.users.admin');
+    Route::delete('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'removeAdmin'])->name('api.clubs.users.admin.destroy');
     Route::delete('/clubs/{club}/users/{user}', [ClubsController::class, 'detachUser'])->name('api.clubs.users.destroy');
     Route::get('/teams', [TeamsController::class, 'index'])->name('api.teams.index');
     Route::post('/teams', [TeamsController::class, 'store'])->name('api.teams.store');

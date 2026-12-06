@@ -49,7 +49,7 @@ class GamesController extends Controller
             // The code box: only for a signed-in user while nobody holds the game.
             'canClaim' => $user !== null && ! $canEdit && $record->timekeeper_id === null,
             // The code is only ever sent to admins.
-            'timekeeper' => $user?->is_admin ? [
+            'timekeeper' => $user?->canManageEvents() ? [
                 'code' => $record->timekeeper_code,
                 'name' => $record->timekeeper_id === null ? null : User::where('id', $record->timekeeper_id)->value('name'),
             ] : null,
@@ -87,7 +87,7 @@ class GamesController extends Controller
     /** Admins free a game so the next person with its code can take it over. */
     public function unlockTimekeeper(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         $found = Game::where('id', $game)->where('event_id', (string) $event)->update(['timekeeper_id' => null]);
 
@@ -102,7 +102,7 @@ class GamesController extends Controller
     private function canTimekeep(?User $user, int $game): bool
     {
         return $user !== null
-            && ($user->is_admin || (int) Game::where('id', $game)->value('timekeeper_id') === (int) $user->id);
+            && ($user->canManageEvents() || (int) Game::where('id', $game)->value('timekeeper_id') === (int) $user->id);
     }
 
     public function storeGameEvent(Request $request, int $event, int $game): JsonResponse
@@ -377,7 +377,7 @@ class GamesController extends Controller
             abort(404);
         }
 
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         if (! $this->isTodayOrLater($record->date_end)) {
             return response()->json([
@@ -402,7 +402,7 @@ class GamesController extends Controller
     public function updateGame(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless(Event::where('id', $event)->exists(), 404);
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
         abort_unless(
             Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
@@ -475,7 +475,7 @@ class GamesController extends Controller
 
     public function destroyGame(Request $request, int $event, int $game): JsonResponse
     {
-        abort_unless($request->user()?->is_admin, 403);
+        abort_unless($request->user()?->canManageEvents(), 403);
 
         $removed = Game::where('id', $game)
             ->where('event_id', (string) $event)

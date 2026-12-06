@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Club;
+use App\Models\ClubAdmin;
 use App\Models\ClubUser;
 use App\Models\Team;
 use App\Models\User;
@@ -72,8 +73,14 @@ class ClubsController extends Controller
                 'club_type' => $data['club_type'],
                 'location' => $data['location'],
                 'active' => $data['active'],
-                'admin_id' => $request->user()?->is_admin ? $data['admin_id'] : null,
             ])->id;
+
+            if ($data['admin_id'] !== null) {
+                ClubAdmin::create([
+                    'club_id' => $clubId,
+                    'user_id' => $data['admin_id'],
+                ]);
+            }
 
             Team::create([
                 'name' => $data['name'],
@@ -95,7 +102,7 @@ class ClubsController extends Controller
 
     public function update(Request $request, int $club): JsonResponse
     {
-        $record = Club::where('id', $club)->first(['id', 'logo', 'admin_id']);
+        $record = Club::where('id', $club)->first(['id', 'logo']);
         abort_unless($record !== null, 404);
         abort_unless(ClubAccess::allows($request->user(), $club), 403);
 
@@ -107,7 +114,6 @@ class ClubsController extends Controller
             'club_type' => $data['club_type'],
             'location' => $data['location'],
             'active' => $data['active'],
-            'admin_id' => $request->user()?->is_admin ? $data['admin_id'] : $record->admin_id,
         ]);
 
         return response()->json(null, 204);
@@ -150,9 +156,20 @@ class ClubsController extends Controller
             ], 422);
         }
 
-        Club::where('id', $club)->update([
-            'admin_id' => $user,
+        ClubAdmin::firstOrCreate([
+            'club_id' => $club,
+            'user_id' => $user,
         ]);
+
+        return response()->json(null, 204);
+    }
+
+    public function removeAdmin(Request $request, int $club, int $user): JsonResponse
+    {
+        abort_unless($request->user()?->is_admin, 403);
+
+        $removed = ClubAdmin::where('club_id', $club)->where('user_id', $user)->delete();
+        abort_unless($removed > 0, 404);
 
         return response()->json(null, 204);
     }
@@ -168,18 +185,14 @@ class ClubsController extends Controller
 
         abort_unless($removed > 0, 404);
 
-        Club::where('id', $club)
-            ->where('admin_id', $user)
-            ->update([
-                'admin_id' => null,
-            ]);
+        ClubAdmin::where('club_id', $club)->where('user_id', $user)->delete();
 
         return response()->json(null, 204);
     }
 
     public function teams(int $club): JsonResponse
     {
-        $record = Club::where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active', 'admin_id']);
+        $record = Club::where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active']);
 
         if ($record === null) {
             throw new NotFoundHttpException();
@@ -236,13 +249,12 @@ class ClubsController extends Controller
                 'club_type' => (int) $record->club_type,
                 'location' => $record->location,
                 'active' => (bool) $record->active,
-                'admin_id' => $record->admin_id !== null ? (int) $record->admin_id : null,
+                'admin_ids' => ClubAdmin::where('club_id', $record->id)->pluck('user_id')->map(fn ($id) => (int) $id)->values(),
             ],
             'locations' => UkPlaces::all(),
             'teams' => $teams,
             'canEdit' => $canEdit,
             'canAssignAdmin' => $siteAdmin,
-            'adminChoices' => $siteAdmin ? $this->adminChoices() : [],
             'members' => $members->map(fn ($member) => [
                 'id' => $member['id'],
                 'name' => $member['name'],

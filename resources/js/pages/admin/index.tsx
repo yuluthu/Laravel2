@@ -28,13 +28,21 @@ type Person = {
     id: number;
     name: string;
     is_admin: boolean;
+    is_tournament_admin: boolean;
     club_name: string | null;
+    admin_clubs: { id: number; name: string }[];
+};
+
+type Roles = {
+    is_admin: boolean;
+    is_tournament_admin: boolean;
+    club_ids: number[];
 };
 
 type Club = {
     id: number;
     name: string;
-    admin_name: string | null;
+    admin_names: string[];
 };
 
 type EventInfo = {
@@ -77,10 +85,11 @@ export default function AdminIndex() {
     const [email, setEmail] = useState('');
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
-    const [promoting, setPromoting] = useState<number | null>(null);
+    const [savingRoles, setSavingRoles] = useState<number | null>(null);
+    const [roleErrors, setRoleErrors] = useState<Record<number, string>>({});
 
-    useEffect(() => {
-        api<{
+    function load() {
+        return api<{
             counts: Counts;
             users: Person[];
             clubs: Club[];
@@ -91,6 +100,10 @@ export default function AdminIndex() {
             setClubs(data.clubs);
             setEvents(data.events);
         });
+    }
+
+    useEffect(() => {
+        load();
     }, []);
 
     function replaceUser(person: Person) {
@@ -130,17 +143,40 @@ export default function AdminIndex() {
         }
     }
 
-    async function makeAdmin(user: Person) {
-        setPromoting(user.id);
+    async function saveRoles(user: Person, change: Partial<Roles>) {
+        const roles: Roles = {
+            is_admin: user.is_admin,
+            is_tournament_admin: user.is_tournament_admin,
+            club_ids: user.admin_clubs.map((club) => club.id),
+            ...change,
+        };
+
+        setSavingRoles(user.id);
+        setRoleErrors((current) => {
+            const next = { ...current };
+            delete next[user.id];
+
+            return next;
+        });
 
         try {
-            replaceUser(
-                await api<Person>(`/api/admin/users/${user.id}/admin`, {
-                    method: 'POST',
-                }),
-            );
+            await api(`/api/admin/users/${user.id}/roles`, {
+                method: 'PUT',
+                body: roles,
+            });
+            // The clubs tab lists each club's admins, so reload both lists.
+            await load();
+        } catch (error) {
+            setRoleErrors((current) => ({
+                ...current,
+                [user.id]:
+                    error instanceof ApiError
+                        ? (Object.values(error.errors)[0] ??
+                          'Could not save those roles.')
+                        : 'Could not save those roles.',
+            }));
         } finally {
-            setPromoting(null);
+            setSavingRoles(null);
         }
     }
 
@@ -232,30 +268,16 @@ export default function AdminIndex() {
                             )}
                             <ul className="mt-4 divide-y divide-white/10">
                                 {users.map((user) => (
-                                    <li
-                                        key={user.id}
-                                        className="flex items-center justify-between gap-3 py-3"
-                                    >
-                                        <div className="min-w-0">
-                                            <p>{user.name}</p>
-                                            <p className="text-sm text-[var(--tl-faded)]">
-                                                {user.club_name ?? 'No club'}
-                                            </p>
-                                        </div>
-                                        {user.is_admin ? (
-                                            <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
-                                                Site admin
-                                            </span>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => makeAdmin(user)}
-                                                disabled={promoting === user.id}
-                                                className="h-9 shrink-0 rounded-full border border-white/15 px-4 text-sm hover:bg-white/5 disabled:opacity-50"
-                                            >
-                                                Make site admin
-                                            </button>
-                                        )}
+                                    <li key={user.id} className="py-3">
+                                        <UserRoles
+                                            user={user}
+                                            clubs={clubs}
+                                            saving={savingRoles === user.id}
+                                            error={roleErrors[user.id]}
+                                            onChange={(change) =>
+                                                saveRoles(user, change)
+                                            }
+                                        />
                                     </li>
                                 ))}
                             </ul>
@@ -273,7 +295,9 @@ export default function AdminIndex() {
                                         {club.name}
                                     </Link>
                                     <p className="text-sm text-[var(--tl-faded)]">
-                                        {club.admin_name ?? 'No club admin'}
+                                        {club.admin_names.length > 0
+                                            ? club.admin_names.join(', ')
+                                            : 'No club admin'}
                                     </p>
                                 </li>
                             ))}
@@ -303,6 +327,126 @@ export default function AdminIndex() {
                 </main>
             </div>
         </>
+    );
+}
+
+function UserRoles({
+    user,
+    clubs,
+    saving,
+    error,
+    onChange,
+}: {
+    user: Person;
+    clubs: Club[];
+    saving: boolean;
+    error?: string;
+    onChange: (change: Partial<Roles>) => void;
+}) {
+    const clubIds = user.admin_clubs.map((club) => club.id);
+    const addable = clubs.filter((club) => !clubIds.includes(club.id));
+
+    return (
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+            <div className="min-w-0">
+                <p>{user.name}</p>
+                <p className="text-sm text-[var(--tl-faded)]">
+                    {user.club_name ?? 'No club'}
+                </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                <RoleToggle
+                    label="Site admin"
+                    on={user.is_admin}
+                    disabled={saving}
+                    onToggle={() => onChange({ is_admin: !user.is_admin })}
+                />
+                <RoleToggle
+                    label="Tournament admin"
+                    on={user.is_tournament_admin}
+                    disabled={saving}
+                    onToggle={() =>
+                        onChange({
+                            is_tournament_admin: !user.is_tournament_admin,
+                        })
+                    }
+                />
+                {user.admin_clubs.map((club) => (
+                    <span
+                        key={club.id}
+                        className="inline-flex h-9 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] pr-1 pl-3 text-sm text-[var(--tl-primary)]"
+                    >
+                        Club admin: {club.name}
+                        <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                                onChange({
+                                    club_ids: clubIds.filter(
+                                        (id) => id !== club.id,
+                                    ),
+                                })
+                            }
+                            aria-label={`Remove ${user.name} as club admin of ${club.name}`}
+                            className="grid size-7 place-items-center rounded-full hover:bg-white/10 disabled:opacity-50"
+                        >
+                            ×
+                        </button>
+                    </span>
+                ))}
+                {addable.length > 0 && (
+                    <select
+                        value=""
+                        disabled={saving}
+                        onChange={(e) =>
+                            onChange({
+                                club_ids: [...clubIds, Number(e.target.value)],
+                            })
+                        }
+                        aria-label={`Make ${user.name} a club admin`}
+                        className="h-9 rounded-full border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-faded)] disabled:opacity-50"
+                    >
+                        <option value="">Add club admin…</option>
+                        {addable.map((club) => (
+                            <option key={club.id} value={club.id}>
+                                {club.name}
+                            </option>
+                        ))}
+                    </select>
+                )}
+            </div>
+            {error && (
+                <p className="text-sm text-red-200 md:col-span-2">{error}</p>
+            )}
+        </div>
+    );
+}
+
+function RoleToggle({
+    label,
+    on,
+    disabled,
+    onToggle,
+}: {
+    label: string;
+    on: boolean;
+    disabled: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            aria-pressed={on}
+            disabled={disabled}
+            onClick={onToggle}
+            className={
+                on
+                    ? 'h-9 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] disabled:opacity-50'
+                    : 'h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white disabled:opacity-50'
+            }
+        >
+            {label}
+        </button>
     );
 }
 

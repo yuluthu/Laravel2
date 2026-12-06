@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Club;
+use App\Models\ClubAdmin;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
@@ -22,7 +23,7 @@ class TeamsController extends Controller
 
         $clubIds = $user->is_admin
             ? null
-            : Club::where('admin_id', $user->id)->pluck('id');
+            : ClubAdmin::where('user_id', $user->id)->pluck('club_id');
 
         $clubs = Club::orderBy('name');
         $teams = Team::orderBy('name');
