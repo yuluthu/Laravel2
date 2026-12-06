@@ -80,7 +80,11 @@ const gameEventPoints: Partial<Record<GameEvent['type'], number>> = {
 function teamScore(gameEvents: GameEvent[], teamId: number): number {
     return gameEvents
         .filter((gameEvent) => gameEvent.team_id === teamId)
-        .reduce((total, gameEvent) => total + (gameEventPoints[gameEvent.type] ?? 0), 0);
+        .reduce(
+            (total, gameEvent) =>
+                total + (gameEventPoints[gameEvent.type] ?? 0),
+            0,
+        );
 }
 
 function playerLabel(shirtNumber: number | null, name: string | null): string {
@@ -90,7 +94,10 @@ function playerLabel(shirtNumber: number | null, name: string | null): string {
 }
 
 const cardColours = {
-    yellow: { label: 'Yellow', className: 'border-yellow-300/50 text-yellow-200' },
+    yellow: {
+        label: 'Yellow',
+        className: 'border-yellow-300/50 text-yellow-200',
+    },
     red: { label: 'Red', className: 'border-red-300/50 text-red-200' },
     blue: { label: 'Blue', className: 'border-sky-300/50 text-sky-200' },
 };
@@ -144,7 +151,10 @@ function useStopwatch(url: string, onError: (message: string) => void) {
                 // Elapsed as of sending, so a queued save doesn't lose the time it waited.
                 await api(url, {
                     method: 'PUT',
-                    body: { running: clock.running, elapsed: clockMs(clock, since, Date.now()) },
+                    body: {
+                        running: clock.running,
+                        elapsed: clockMs(clock, since, Date.now()),
+                    },
                 });
             } catch {
                 onError('The clock could not be saved. Please try again.');
@@ -160,7 +170,10 @@ function useStopwatch(url: string, onError: (message: string) => void) {
             running,
             elapsed: Math.max(
                 0,
-                Math.min(maxClockMs, clockMs(clock, since, Date.now()) + deltaMs),
+                Math.min(
+                    maxClockMs,
+                    clockMs(clock, since, Date.now()) + deltaMs,
+                ),
             ),
             // Nudges move the game time only; the run carries on untouched.
             run: runMs(clock, since, Date.now()),
@@ -259,6 +272,14 @@ export default function EventGame({
     const [gameEvents, setGameEvents] = useState<GameEvent[]>([]);
     const [players, setPlayers] = useState<Player[]>([]);
     const [canEdit, setCanEdit] = useState(false);
+    const [canClaim, setCanClaim] = useState(false);
+    // Admins only: the game's code, and who holds the game (null while it's free).
+    const [timekeeper, setTimekeeper] = useState<{
+        code: string;
+        name: string | null;
+    } | null>(null);
+    const [code, setCode] = useState('');
+    const [codeError, setCodeError] = useState<string | null>(null);
     const [targetScore, setTargetScore] = useState<number | null>(null);
     const [saving, setSaving] = useState<string | null>(null);
     const [pageError, setPageError] = useState<string | null>(null);
@@ -286,6 +307,8 @@ export default function EventGame({
             game: Game;
             targetScore: number | null;
             canEdit: boolean;
+            canClaim: boolean;
+            timekeeper: { code: string; name: string | null } | null;
             gameEvents: GameEvent[];
             players: Player[];
         }>(`/api/events/${eventId}/games/${gameId}`).then((data) => {
@@ -294,6 +317,8 @@ export default function EventGame({
             stopwatch.load(data.game.clock);
             setTargetScore(data.targetScore);
             setCanEdit(data.canEdit);
+            setCanClaim(data.canClaim);
+            setTimekeeper(data.timekeeper);
             setGameEvents(data.gameEvents);
             setPlayers(data.players);
 
@@ -301,13 +326,11 @@ export default function EventGame({
         });
     }
 
-    // Follow clock changes made on any scorer's screen, including this one's echo.
-    useGameUpdates(eventId, (update) => {
+    // Reload on any change from any scorer's screen (including this one's echo):
+    // the update carries the clock but not the event list the score is counted from.
+    useGameUpdates(`events.${eventId}`, (update) => {
         if (update.game_id === gameId) {
-            stopwatch.load(update.clock);
-            setGame((current) =>
-                current ? { ...current, started: update.started } : current,
-            );
+            loadGame();
         }
     });
 
@@ -360,7 +383,8 @@ export default function EventGame({
             }
         } catch (error) {
             setPageError(
-                error instanceof ApiError && Object.keys(error.errors).length > 0
+                error instanceof ApiError &&
+                    Object.keys(error.errors).length > 0
                     ? Object.values(error.errors).join(' ')
                     : 'That event could not be saved. Please try again.',
             );
@@ -391,6 +415,37 @@ export default function EventGame({
         }
     }
 
+    async function claimGame(event: FormEvent) {
+        event.preventDefault();
+        setCodeError(null);
+
+        try {
+            await api(`/api/events/${eventId}/games/${gameId}/timekeeper`, {
+                method: 'POST',
+                body: { code },
+            });
+            setCode('');
+            await loadGame();
+        } catch (error) {
+            setCodeError(
+                error instanceof ApiError && error.status === 429
+                    ? 'Too many tries. Wait a minute and try again.'
+                    : error instanceof ApiError && error.errors.code
+                      ? error.errors.code
+                      : 'That code could not be checked. Please try again.',
+            );
+            // Someone else may have taken the game meanwhile; that hides the box.
+            loadGame();
+        }
+    }
+
+    async function unlockGame() {
+        await api(`/api/events/${eventId}/games/${gameId}/timekeeper`, {
+            method: 'DELETE',
+        });
+        await loadGame();
+    }
+
     async function removeGameEvent(gameEventId: number) {
         await api(
             `/api/events/${eventId}/games/${gameId}/events/${gameEventId}`,
@@ -414,7 +469,10 @@ export default function EventGame({
                 players={players.filter((player) => player.team_id === side.id)}
                 playerId={playerFor[side.id] ?? ''}
                 onPlayerChange={(value) =>
-                    setPlayerFor((current) => ({ ...current, [side.id]: value }))
+                    setPlayerFor((current) => ({
+                        ...current,
+                        [side.id]: value,
+                    }))
                 }
                 onRecord={(type, card) => recordGameEvent(side.id, type, card)}
                 saving={saving}
@@ -453,7 +511,9 @@ export default function EventGame({
         .filter(({ shown }) => shown);
 
     function teamCardTimers(side: GameSide) {
-        const timers = cardTimers.filter(({ card }) => card.team_id === side.id);
+        const timers = cardTimers.filter(
+            ({ card }) => card.team_id === side.id,
+        );
 
         if (timers.length === 0) {
             return null;
@@ -477,7 +537,10 @@ export default function EventGame({
                         >
                             {cardColours[card.card ?? 'yellow'].label}
                             <span className="min-w-0 truncate text-[var(--tl-faded)]">
-                                {playerLabel(card.shirt_number, card.player_name)}
+                                {playerLabel(
+                                    card.shirt_number,
+                                    card.player_name,
+                                )}
                             </span>
                             <span className="font-semibold tabular-nums">
                                 {clock(Math.floor(left / 60), left % 60)}
@@ -499,8 +562,10 @@ export default function EventGame({
                                 className="mt-1 block font-semibold text-[var(--tl-text)]"
                             >
                                 Release{' '}
-                                {playerLabel(card.shirt_number, card.player_name) ||
-                                    'the player'}
+                                {playerLabel(
+                                    card.shirt_number,
+                                    card.player_name,
+                                ) || 'the player'}
                             </span>
                         )}
                     </li>
@@ -516,26 +581,62 @@ export default function EventGame({
 
     return (
         <>
-            <Head title={game ? `${game.team_a.name} v ${game.team_b.name}` : 'Game'} />
+            <Head
+                title={
+                    game ? `${game.team_a.name} v ${game.team_b.name}` : 'Game'
+                }
+            />
             <div
                 className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
                 style={themeStyle}
             >
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
-                    <Link
-                        href={eventShow(eventId)}
-                        className="text-sm text-[var(--tl-primary)] hover:text-white"
-                    >
-                        {eventName}
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <Link
+                            href={eventShow(eventId)}
+                            className="text-sm text-[var(--tl-primary)] hover:text-white"
+                        >
+                            {eventName}
+                        </Link>
+                        {timekeeper && (
+                            <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--tl-faded)]">
+                                <span>
+                                    Code{' '}
+                                    <span className="font-mono font-semibold tracking-widest text-[var(--tl-text)]">
+                                        {timekeeper.code}
+                                    </span>
+                                </span>
+                                {timekeeper.name && (
+                                    <>
+                                        <span className="text-[var(--tl-dark)]">
+                                            ·
+                                        </span>
+                                        <span>
+                                            Timekept by {timekeeper.name}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={unlockGame}
+                                            className="h-7 rounded-full border border-white/15 px-3 hover:text-white"
+                                        >
+                                            Unlock
+                                        </button>
+                                    </>
+                                )}
+                            </p>
+                        )}
+                    </div>
                     {game && (
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
                             <div className="flex items-start justify-between gap-3 px-6 pt-6">
                                 <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                                     <ClubMark
                                         logo={game.team_a.club_logo}
-                                        name={game.team_a.club_name ?? game.team_a.name}
+                                        name={
+                                            game.team_a.club_name ??
+                                            game.team_a.name
+                                        }
                                     />
                                     <p className="text-lg font-semibold">
                                         {game.team_a.name}
@@ -545,17 +646,28 @@ export default function EventGame({
                                 <div className="shrink-0 pt-4 text-center">
                                     <p className="text-4xl font-semibold tracking-tight">
                                         {teamScore(gameEvents, game.team_a.id)}
-                                        {flagMark(game.team_a.id, flagCatchTeamId)}
-                                        <span className="mx-2 text-[var(--tl-dark)]">–</span>
+                                        {flagMark(
+                                            game.team_a.id,
+                                            flagCatchTeamId,
+                                        )}
+                                        <span className="mx-2 text-[var(--tl-dark)]">
+                                            –
+                                        </span>
                                         {teamScore(gameEvents, game.team_b.id)}
-                                        {flagMark(game.team_b.id, flagCatchTeamId)}
+                                        {flagMark(
+                                            game.team_b.id,
+                                            flagCatchTeamId,
+                                        )}
                                     </p>
                                     {/* Scorers get the full clock with controls further down. */}
                                     {!recording && game.started && (
                                         <p
                                             className={`mt-1 text-lg font-semibold tabular-nums ${stopwatch.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
                                         >
-                                            {clock(stopwatch.minute, stopwatch.second)}
+                                            {clock(
+                                                stopwatch.minute,
+                                                stopwatch.second,
+                                            )}
                                         </p>
                                     )}
                                     {targetScore !== null && (
@@ -567,7 +679,10 @@ export default function EventGame({
                                 <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">
                                     <ClubMark
                                         logo={game.team_b.club_logo}
-                                        name={game.team_b.club_name ?? game.team_b.name}
+                                        name={
+                                            game.team_b.club_name ??
+                                            game.team_b.name
+                                        }
                                     />
                                     <p className="text-lg font-semibold">
                                         {game.team_b.name}
@@ -577,10 +692,14 @@ export default function EventGame({
                             </div>
                             <p className="mt-4 text-center text-sm text-[var(--tl-faded)]">
                                 {formatDate(date)}
-                                <span className="mx-2 text-[var(--tl-dark)]">·</span>
+                                <span className="mx-2 text-[var(--tl-dark)]">
+                                    ·
+                                </span>
                                 {time}
                                 {game.finished && (
-                                    <span className="mx-2 text-[var(--tl-dark)]">·</span>
+                                    <span className="mx-2 text-[var(--tl-dark)]">
+                                        ·
+                                    </span>
                                 )}
                                 {game.finished && 'Finished'}
                             </p>
@@ -591,6 +710,46 @@ export default function EventGame({
                                 >
                                     {pageError}
                                 </p>
+                            )}
+                            {canClaim && (
+                                <form
+                                    onSubmit={claimGame}
+                                    className="mt-6 flex flex-col items-center gap-2"
+                                >
+                                    <label
+                                        htmlFor="timekeeper-code"
+                                        className="text-sm text-[var(--tl-faded)]"
+                                    >
+                                        Enter the timekeeper code
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <input
+                                            id="timekeeper-code"
+                                            value={code}
+                                            onChange={(e) =>
+                                                setCode(e.target.value)
+                                            }
+                                            autoComplete="off"
+                                            autoCapitalize="characters"
+                                            className={`${fieldClass} w-32 text-center font-mono tracking-widest uppercase`}
+                                        />
+                                        <button
+                                            type="submit"
+                                            disabled={code.trim() === ''}
+                                            className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                        >
+                                            Timekeep
+                                        </button>
+                                    </div>
+                                    {codeError && (
+                                        <p
+                                            role="alert"
+                                            className="text-sm text-red-200"
+                                        >
+                                            {codeError}
+                                        </p>
+                                    )}
+                                </form>
                             )}
                             {recording && (
                                 <div className="mt-6 flex flex-col items-center gap-3">
@@ -606,18 +765,22 @@ export default function EventGame({
                                                         title={`Remove ${step.title}`}
                                                         onClick={() =>
                                                             stopwatch.adjust(
-                                                                -step.seconds * 1000,
+                                                                -step.seconds *
+                                                                    1000,
                                                             )
                                                         }
                                                     />
                                                 ))}
                                         </div>
                                         <p
-                                            className={`min-w-[6ch] text-center text-5xl font-semibold tabular-nums tracking-tight ${stopwatch.running ? 'text-[var(--tl-text)]' : 'text-[var(--tl-faded)]'}`}
+                                            className={`min-w-[6ch] text-center text-5xl font-semibold tracking-tight tabular-nums ${stopwatch.running ? 'text-[var(--tl-text)]' : 'text-[var(--tl-faded)]'}`}
                                             aria-live="off"
                                             aria-label="Match clock"
                                         >
-                                            {clock(stopwatch.minute, stopwatch.second)}
+                                            {clock(
+                                                stopwatch.minute,
+                                                stopwatch.second,
+                                            )}
                                         </p>
                                         <div className="flex gap-1.5">
                                             {clockSteps.map((step) => (
@@ -677,28 +840,41 @@ export default function EventGame({
                                     ) : (
                                         <ul className="mt-4 divide-y divide-white/10">
                                             {gameEvents.map((item) => (
-                                                <li key={item.id} className="py-3">
+                                                <li
+                                                    key={item.id}
+                                                    className="py-3"
+                                                >
                                                     {editing === item.id ? (
                                                         <GameEventEditor
                                                             url={`/api/events/${eventId}/games/${gameId}/events/${item.id}`}
                                                             gameEvent={item}
                                                             players={players.filter(
                                                                 (player) =>
-                                                                    player.team_id === item.team_id,
+                                                                    player.team_id ===
+                                                                    item.team_id,
                                                             )}
                                                             onSaved={() => {
-                                                                setEditing(null);
+                                                                setEditing(
+                                                                    null,
+                                                                );
                                                                 loadGame();
                                                             }}
-                                                            onCancel={() => setEditing(null)}
+                                                            onCancel={() =>
+                                                                setEditing(null)
+                                                            }
                                                         />
                                                     ) : (
                                                         <div className="flex items-center justify-between gap-3">
                                                             <span>
-                                                                <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
-                                                                    {clock(item.minute, item.second)}
+                                                                <span className="mr-3 text-[var(--tl-faded)] tabular-nums">
+                                                                    {clock(
+                                                                        item.minute,
+                                                                        item.second,
+                                                                    )}
                                                                 </span>
-                                                                {gameEventLabel(item)}
+                                                                {gameEventLabel(
+                                                                    item,
+                                                                )}
                                                                 <span className="ml-2 text-sm text-[var(--tl-faded)]">
                                                                     {playerLabel(
                                                                         item.shirt_number,
@@ -707,17 +883,22 @@ export default function EventGame({
                                                                 </span>
                                                                 {item.reason && (
                                                                     <span className="mt-1 block text-sm text-[var(--tl-faded)] italic">
-                                                                        {item.reason}
+                                                                        {
+                                                                            item.reason
+                                                                        }
                                                                     </span>
                                                                 )}
                                                             </span>
                                                             {canEdit && (
                                                                 <span className="flex shrink-0 gap-2">
-                                                                    {item.type !== 'timeout' && (
+                                                                    {item.type !==
+                                                                        'timeout' && (
                                                                         <button
                                                                             type="button"
                                                                             onClick={() =>
-                                                                                setEditing(item.id)
+                                                                                setEditing(
+                                                                                    item.id,
+                                                                                )
                                                                             }
                                                                             aria-label={`Edit ${gameEventLabel(item)}`}
                                                                             title="Edit player"
@@ -729,7 +910,9 @@ export default function EventGame({
                                                                     <button
                                                                         type="button"
                                                                         onClick={() =>
-                                                                            removeGameEvent(item.id)
+                                                                            removeGameEvent(
+                                                                                item.id,
+                                                                            )
                                                                         }
                                                                         aria-label={`Remove ${gameEventLabel(item)}`}
                                                                         title="Remove"
@@ -789,8 +972,7 @@ const gameEventButtons: {
         type: 'card',
         card: 'blue',
         label: 'Blue card',
-        className:
-            'border border-sky-300/50 text-sky-200 hover:bg-sky-300/10',
+        className: 'border border-sky-300/50 text-sky-200 hover:bg-sky-300/10',
     },
     {
         type: 'timeout',
@@ -822,7 +1004,10 @@ function TeamGameEventButtons({
     players: Player[];
     playerId: string;
     onPlayerChange: (value: string) => void;
-    onRecord: (type: GameEvent['type'], card: 'yellow' | 'red' | 'blue' | null) => void;
+    onRecord: (
+        type: GameEvent['type'],
+        card: 'yellow' | 'red' | 'blue' | null,
+    ) => void;
     saving: string | null;
     confirmingFlag: boolean;
     flagCatchAvailable: boolean;
@@ -849,34 +1034,36 @@ function TeamGameEventButtons({
                             button.type !== 'flag_catch' || flagCatchAvailable,
                     )
                     .map((button) => {
-                    const key = `${side.id}-${button.type}-${button.card ?? ''}`;
-                    const confirming =
-                        button.type === 'flag_catch' && confirmingFlag;
+                        const key = `${side.id}-${button.type}-${button.card ?? ''}`;
+                        const confirming =
+                            button.type === 'flag_catch' && confirmingFlag;
 
-                    return (
-                        <button
-                            key={key}
-                            type="button"
-                            onClick={() => onRecord(button.type, button.card)}
-                            disabled={saving !== null}
-                            className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50 ${
-                                button.type === 'goal' ||
-                                button.type === 'flag_catch'
-                                    ? 'col-span-2'
-                                    : ''
-                            } ${
-                                confirming
-                                    ? 'bg-[var(--tl-primary)] font-semibold text-[var(--tl-text)]'
-                                    : button.className
-                            }`}
-                        >
-                            {saving === key && <Spinner />}
-                            {confirming
-                                ? 'Confirm — ends game'
-                                : button.label}
-                        </button>
-                    );
-                })}
+                        return (
+                            <button
+                                key={key}
+                                type="button"
+                                onClick={() =>
+                                    onRecord(button.type, button.card)
+                                }
+                                disabled={saving !== null}
+                                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50 ${
+                                    button.type === 'goal' ||
+                                    button.type === 'flag_catch'
+                                        ? 'col-span-2'
+                                        : ''
+                                } ${
+                                    confirming
+                                        ? 'bg-[var(--tl-primary)] font-semibold text-[var(--tl-text)]'
+                                        : button.className
+                                }`}
+                            >
+                                {saving === key && <Spinner />}
+                                {confirming
+                                    ? 'Confirm — ends game'
+                                    : button.label}
+                            </button>
+                        );
+                    })}
             </div>
         </div>
     );
@@ -904,7 +1091,7 @@ function ClockStepButton({
             onClick={onClick}
             title={title}
             aria-label={title}
-            className="inline-flex h-9 min-w-11 items-center justify-center rounded-full border border-white/15 px-2.5 text-xs font-medium tabular-nums text-[var(--tl-faded)] hover:border-[var(--tl-primary)] hover:text-white"
+            className="inline-flex h-9 min-w-11 items-center justify-center rounded-full border border-white/15 px-2.5 text-xs font-medium text-[var(--tl-faded)] tabular-nums hover:border-[var(--tl-primary)] hover:text-white"
         >
             {label}
         </button>
@@ -955,8 +1142,9 @@ function GameEventEditor({
 
     function choosePlayer(value: string) {
         setPlayerId(value);
-        const number = players.find((player) => String(player.id) === value)
-            ?.shirt_number;
+        const number = players.find(
+            (player) => String(player.id) === value,
+        )?.shirt_number;
 
         if (number != null) {
             setShirtNumber(String(number));
@@ -993,7 +1181,7 @@ function GameEventEditor({
     return (
         <form onSubmit={save} className="flex flex-col gap-3">
             <p className="text-sm">
-                <span className="mr-3 tabular-nums text-[var(--tl-faded)]">
+                <span className="mr-3 text-[var(--tl-faded)] tabular-nums">
                     {clock(gameEvent.minute, gameEvent.second)}
                 </span>
                 {gameEventLabel(gameEvent)}

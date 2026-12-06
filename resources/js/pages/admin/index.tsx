@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
-import { useEffect, useState    } from 'react';
-import type {CSSProperties, FormEvent, ReactNode} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { api, ApiError } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { teams as clubTeams } from '@/routes/clubs';
@@ -28,13 +28,19 @@ type Person = {
     id: number;
     name: string;
     is_admin: boolean;
+    is_event_admin: boolean;
     club_name: string | null;
+};
+
+type Roles = {
+    is_admin: boolean;
+    is_event_admin: boolean;
 };
 
 type Club = {
     id: number;
     name: string;
-    admin_name: string | null;
+    admin_names: string[];
 };
 
 type EventInfo = {
@@ -77,10 +83,11 @@ export default function AdminIndex() {
     const [email, setEmail] = useState('');
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
-    const [promoting, setPromoting] = useState<number | null>(null);
+    const [savingRoles, setSavingRoles] = useState<number | null>(null);
+    const [roleErrors, setRoleErrors] = useState<Record<number, string>>({});
 
-    useEffect(() => {
-        api<{
+    function load() {
+        return api<{
             counts: Counts;
             users: Person[];
             clubs: Club[];
@@ -91,6 +98,10 @@ export default function AdminIndex() {
             setClubs(data.clubs);
             setEvents(data.events);
         });
+    }
+
+    useEffect(() => {
+        load();
     }, []);
 
     function replaceUser(person: Person) {
@@ -121,8 +132,8 @@ export default function AdminIndex() {
             setFormError(
                 error instanceof ApiError
                     ? (error.errors.email ??
-                      error.errors.name ??
-                      'Could not add that user.')
+                          error.errors.name ??
+                          'Could not add that user.')
                     : 'Could not add that user.',
             );
         } finally {
@@ -130,17 +141,38 @@ export default function AdminIndex() {
         }
     }
 
-    async function makeAdmin(user: Person) {
-        setPromoting(user.id);
+    async function saveRoles(user: Person, change: Partial<Roles>) {
+        const roles: Roles = {
+            is_admin: user.is_admin,
+            is_event_admin: user.is_event_admin,
+            ...change,
+        };
+
+        setSavingRoles(user.id);
+        setRoleErrors((current) => {
+            const next = { ...current };
+            delete next[user.id];
+
+            return next;
+        });
 
         try {
-            replaceUser(
-                await api<Person>(`/api/admin/users/${user.id}/admin`, {
-                    method: 'POST',
-                }),
-            );
+            await api(`/api/admin/users/${user.id}/roles`, {
+                method: 'PUT',
+                body: roles,
+            });
+            await load();
+        } catch (error) {
+            setRoleErrors((current) => ({
+                ...current,
+                [user.id]:
+                    error instanceof ApiError
+                        ? (Object.values(error.errors)[0] ??
+                          'Could not save those roles.')
+                        : 'Could not save those roles.',
+            }));
         } finally {
-            setPromoting(null);
+            setSavingRoles(null);
         }
     }
 
@@ -201,9 +233,7 @@ export default function AdminIndex() {
                             >
                                 <input
                                     value={name}
-                                    onChange={(e) =>
-                                        setName(e.target.value)
-                                    }
+                                    onChange={(e) => setName(e.target.value)}
                                     placeholder="Name"
                                     required
                                     className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
@@ -211,9 +241,7 @@ export default function AdminIndex() {
                                 <input
                                     type="email"
                                     value={email}
-                                    onChange={(e) =>
-                                        setEmail(e.target.value)
-                                    }
+                                    onChange={(e) => setEmail(e.target.value)}
                                     placeholder="Email address (optional)"
                                     className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
                                 />
@@ -232,30 +260,15 @@ export default function AdminIndex() {
                             )}
                             <ul className="mt-4 divide-y divide-white/10">
                                 {users.map((user) => (
-                                    <li
-                                        key={user.id}
-                                        className="flex items-center justify-between gap-3 py-3"
-                                    >
-                                        <div className="min-w-0">
-                                            <p>{user.name}</p>
-                                            <p className="text-sm text-[var(--tl-faded)]">
-                                                {user.club_name ?? 'No club'}
-                                            </p>
-                                        </div>
-                                        {user.is_admin ? (
-                                            <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
-                                                Site admin
-                                            </span>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => makeAdmin(user)}
-                                                disabled={promoting === user.id}
-                                                className="h-9 shrink-0 rounded-full border border-white/15 px-4 text-sm hover:bg-white/5 disabled:opacity-50"
-                                            >
-                                                Make site admin
-                                            </button>
-                                        )}
+                                    <li key={user.id} className="py-3">
+                                        <UserRoles
+                                            user={user}
+                                            saving={savingRoles === user.id}
+                                            error={roleErrors[user.id]}
+                                            onChange={(change) =>
+                                                saveRoles(user, change)
+                                            }
+                                        />
                                     </li>
                                 ))}
                             </ul>
@@ -273,7 +286,9 @@ export default function AdminIndex() {
                                         {club.name}
                                     </Link>
                                     <p className="text-sm text-[var(--tl-faded)]">
-                                        {club.admin_name ?? 'No club admin'}
+                                        {club.admin_names.length > 0
+                                            ? club.admin_names.join(', ')
+                                            : 'No club admin'}
                                     </p>
                                 </li>
                             ))}
@@ -306,6 +321,79 @@ export default function AdminIndex() {
     );
 }
 
+function UserRoles({
+    user,
+    saving,
+    error,
+    onChange,
+}: {
+    user: Person;
+    saving: boolean;
+    error?: string;
+    onChange: (change: Partial<Roles>) => void;
+}) {
+    return (
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+            <div className="min-w-0">
+                <p>{user.name}</p>
+                <p className="text-sm text-[var(--tl-faded)]">
+                    {user.club_name ?? 'No club'}
+                </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                <RoleToggle
+                    label="Site admin"
+                    on={user.is_admin}
+                    disabled={saving}
+                    onToggle={() => onChange({ is_admin: !user.is_admin })}
+                />
+                <RoleToggle
+                    label="Event admin"
+                    on={user.is_event_admin}
+                    disabled={saving}
+                    onToggle={() =>
+                        onChange({
+                            is_event_admin: !user.is_event_admin,
+                        })
+                    }
+                />
+            </div>
+            {error && (
+                <p className="text-sm text-red-200 md:col-span-2">{error}</p>
+            )}
+        </div>
+    );
+}
+
+function RoleToggle({
+    label,
+    on,
+    disabled,
+    onToggle,
+}: {
+    label: string;
+    on: boolean;
+    disabled: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            aria-pressed={on}
+            disabled={disabled}
+            onClick={onToggle}
+            // Only the colours change with the state, so the button never resizes.
+            className={`h-9 rounded-full border px-4 text-sm font-semibold disabled:opacity-50 ${
+                on
+                    ? 'border-[var(--tl-primary)] bg-[var(--tl-primary)] text-[var(--tl-text)]'
+                    : 'border-white/15 text-[var(--tl-faded)] hover:text-white'
+            }`}
+        >
+            {label}
+        </button>
+    );
+}
+
 function Stat({ label, value }: { label: string; value?: number }) {
     return (
         <div className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] px-5 py-4">
@@ -315,13 +403,7 @@ function Stat({ label, value }: { label: string; value?: number }) {
     );
 }
 
-function Panel({
-    title,
-    children,
-}: {
-    title: string;
-    children: ReactNode;
-}) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
     return (
         <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">

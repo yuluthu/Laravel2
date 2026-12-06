@@ -1,6 +1,6 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useState   } from 'react';
-import type {CSSProperties, FormEvent} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -121,151 +121,165 @@ export default function ClubsIndex() {
                     </h1>
 
                     {siteAdmin && (
-                    <form
-                        onSubmit={createClub}
-                        className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
-                    >
-                        <h2 className="text-lg font-semibold">Add a club</h2>
-                        <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(12rem,1fr)_11rem_10rem_auto] md:items-start">
-                            <div>
-                                <input
-                                    value={add.data.name}
-                                    onChange={(event) =>
-                                        add.setData('name', event.target.value)
-                                    }
-                                    placeholder="Club name"
-                                    className={`${fieldClass} w-full`}
-                                    required
-                                    minLength={5}
-                                    maxLength={255}
-                                />
-                                <InputError
-                                    message={add.errors.name}
-                                    className="mt-2"
-                                />
-                            </div>
-                            <div>
-                                <select
-                                    value={add.data.location}
-                                    onChange={(event) =>
-                                        add.setData('location', event.target.value)
-                                    }
-                                    aria-label="Location"
-                                    className={`${fieldClass} w-full`}
-                                    required
+                        <form
+                            onSubmit={createClub}
+                            className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
+                        >
+                            <h2 className="text-lg font-semibold">
+                                Add a club
+                            </h2>
+                            <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(12rem,1fr)_11rem_10rem_auto] md:items-start">
+                                <div>
+                                    <input
+                                        value={add.data.name}
+                                        onChange={(event) =>
+                                            add.setData(
+                                                'name',
+                                                event.target.value,
+                                            )
+                                        }
+                                        placeholder="Club name"
+                                        className={`${fieldClass} w-full`}
+                                        required
+                                        minLength={5}
+                                        maxLength={255}
+                                    />
+                                    <InputError
+                                        message={add.errors.name}
+                                        className="mt-2"
+                                    />
+                                </div>
+                                <div>
+                                    <select
+                                        value={add.data.location}
+                                        onChange={(event) =>
+                                            add.setData(
+                                                'location',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-label="Location"
+                                        className={`${fieldClass} w-full`}
+                                        required
+                                    >
+                                        <option value="">Town or city</option>
+                                        {locations.map((place) => (
+                                            <option key={place} value={place}>
+                                                {place}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <InputError
+                                        message={add.errors.location}
+                                        className="mt-2"
+                                    />
+                                </div>
+                                <div>
+                                    <select
+                                        value={add.data.club_type}
+                                        onChange={(event) =>
+                                            add.setData(
+                                                'club_type',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-label="Club type"
+                                        className={`${fieldClass} w-full`}
+                                    >
+                                        {clubTypeOptions.map((option) => (
+                                            <option
+                                                key={option.value}
+                                                value={option.value}
+                                            >
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <InputError
+                                        message={add.errors.club_type}
+                                        className="mt-2"
+                                    />
+                                </div>
+                                <div>
+                                    <select
+                                        value={add.data.active}
+                                        onChange={(event) =>
+                                            add.setData(
+                                                'active',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-label="Club status"
+                                        className={`${fieldClass} w-full`}
+                                    >
+                                        <option value="1">Active</option>
+                                        <option value="0">Inactive</option>
+                                    </select>
+                                    <InputError
+                                        message={add.errors.active}
+                                        className="mt-2"
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    disabled={saving}
+                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
                                 >
-                                    <option value="">Town or city</option>
-                                    {locations.map((place) => (
-                                        <option key={place} value={place}>
-                                            {place}
-                                        </option>
-                                    ))}
-                                </select>
-                                <InputError
-                                    message={add.errors.location}
-                                    className="mt-2"
-                                />
+                                    Add club
+                                </button>
                             </div>
-                            <div>
-                                <select
-                                    value={add.data.club_type}
-                                    onChange={(event) =>
-                                        add.setData(
-                                            'club_type',
-                                            event.target.value,
-                                        )
-                                    }
-                                    aria-label="Club type"
-                                    className={`${fieldClass} w-full`}
-                                >
-                                    {clubTypeOptions.map((option) => (
-                                        <option
-                                            key={option.value}
-                                            value={option.value}
-                                        >
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </select>
-                                <InputError
-                                    message={add.errors.club_type}
-                                    className="mt-2"
-                                />
-                            </div>
-                            <div>
-                                <select
-                                    value={add.data.active}
-                                    onChange={(event) =>
-                                        add.setData('active', event.target.value)
-                                    }
-                                    aria-label="Club status"
-                                    className={`${fieldClass} w-full`}
-                                >
-                                    <option value="1">Active</option>
-                                    <option value="0">Inactive</option>
-                                </select>
-                                <InputError
-                                    message={add.errors.active}
-                                    className="mt-2"
-                                />
-                            </div>
-                            <button
-                                type="submit"
-                                disabled={saving}
-                                className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
-                            >
-                                Add club
-                            </button>
-                        </div>
-                        <div className="mt-3 max-w-md">
-                            <label className="text-sm text-[var(--tl-faded)]">
-                                Logo
-                            </label>
-                            <input
-                                key={logoKey}
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,image/gif"
-                                aria-label="Club logo"
-                                onChange={(event) =>
-                                    setLogo(event.target.files?.[0] ?? null)
-                                }
-                                className={`${fileClass} mt-1`}
-                            />
-                            <InputError
-                                message={add.errors.logo}
-                                className="mt-2"
-                            />
-                        </div>
-                        {canAssignAdmin && (
                             <div className="mt-3 max-w-md">
                                 <label className="text-sm text-[var(--tl-faded)]">
-                                    Club admin
+                                    Logo
                                 </label>
-                                <select
-                                    value={add.data.admin_id}
+                                <input
+                                    key={logoKey}
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,image/gif"
+                                    aria-label="Club logo"
                                     onChange={(event) =>
-                                        add.setData(
-                                            'admin_id',
-                                            event.target.value,
-                                        )
+                                        setLogo(event.target.files?.[0] ?? null)
                                     }
-                                    aria-label="Club admin"
-                                    className={`${fieldClass} mt-1 w-full`}
-                                >
-                                    <option value="">Please select</option>
-                                    {adminChoices.map((person) => (
-                                        <option key={person.id} value={person.id}>
-                                            {person.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    className={`${fileClass} mt-1`}
+                                />
                                 <InputError
-                                    message={add.errors.admin_id}
+                                    message={add.errors.logo}
                                     className="mt-2"
                                 />
                             </div>
-                        )}
-                    </form>
+                            {canAssignAdmin && (
+                                <div className="mt-3 max-w-md">
+                                    <label className="text-sm text-[var(--tl-faded)]">
+                                        Club admin
+                                    </label>
+                                    <select
+                                        value={add.data.admin_id}
+                                        onChange={(event) =>
+                                            add.setData(
+                                                'admin_id',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-label="Club admin"
+                                        className={`${fieldClass} mt-1 w-full`}
+                                    >
+                                        <option value="">Please select</option>
+                                        {adminChoices.map((person) => (
+                                            <option
+                                                key={person.id}
+                                                value={person.id}
+                                            >
+                                                {person.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <InputError
+                                        message={add.errors.admin_id}
+                                        className="mt-2"
+                                    />
+                                </div>
+                            )}
+                        </form>
                     )}
 
                     <ul className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -295,7 +309,9 @@ export default function ClubsIndex() {
                                                     : 'rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
                                             }
                                         >
-                                            {club.active ? 'Active' : 'Inactive'}
+                                            {club.active
+                                                ? 'Active'
+                                                : 'Inactive'}
                                         </span>
                                     </div>
                                     <p className="mt-3 text-sm text-[var(--tl-faded)]">

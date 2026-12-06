@@ -1,7 +1,7 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
-import { useEffect, useState   } from 'react';
-import type {CSSProperties, FormEvent} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -26,7 +26,7 @@ type Club = {
     club_type: number;
     location: string | null;
     active: boolean;
-    admin_id: number | null;
+    admin_ids: number[];
 };
 
 type Team = {
@@ -52,7 +52,6 @@ type ClubPayload = {
     teams: Team[];
     canEdit: boolean;
     canAssignAdmin: boolean;
-    adminChoices: Person[];
     members: Person[];
     users: Person[];
     locations: string[];
@@ -85,12 +84,11 @@ export default function ClubTeams({ clubId }: { clubId: number }) {
 
     return (
         <ClubTeamsEditor
-            key={`${payload.club.id}-${payload.club.name}-${payload.club.logo}-${payload.club.club_type}-${payload.club.location}-${payload.club.active}-${payload.club.admin_id}-${payload.teams.map((team) => team.id).join('.')}`}
+            key={`${payload.club.id}-${payload.club.name}-${payload.club.logo}-${payload.club.club_type}-${payload.club.location}-${payload.club.active}-${payload.club.admin_ids.join('.')}-${payload.teams.map((team) => team.id).join('.')}`}
             club={payload.club}
             teams={payload.teams}
             canEdit={payload.canEdit}
             canAssignAdmin={payload.canAssignAdmin}
-            adminChoices={payload.adminChoices}
             members={payload.members}
             users={payload.users}
             locations={payload.locations}
@@ -104,7 +102,6 @@ function ClubTeamsEditor({
     teams,
     canEdit,
     canAssignAdmin,
-    adminChoices,
     members,
     users,
     locations,
@@ -114,7 +111,6 @@ function ClubTeamsEditor({
     teams: Team[];
     canEdit: boolean;
     canAssignAdmin: boolean;
-    adminChoices: Person[];
     members: Person[];
     users: Person[];
     locations: string[];
@@ -136,7 +132,6 @@ function ClubTeamsEditor({
         location: club.location ?? '',
         active: club.active ? '1' : '0',
         logo: '',
-        admin_id: club.admin_id ? String(club.admin_id) : '',
     });
 
     useEffect(() => {
@@ -159,7 +154,6 @@ function ClubTeamsEditor({
             location: club.location ?? '',
             active: club.active ? '1' : '0',
             logo: '',
-            admin_id: club.admin_id ? String(club.admin_id) : '',
         });
         setLogo(null);
         details.clearErrors();
@@ -197,10 +191,6 @@ function ClubTeamsEditor({
                 body.append('logo', logo);
             }
 
-            if (canAssignAdmin) {
-                body.append('admin_id', details.data.admin_id);
-            }
-
             const errors: Record<number, string> = {};
             let teamsSaved = true;
 
@@ -224,7 +214,8 @@ function ClubTeamsEditor({
 
                     if (error instanceof ApiError) {
                         errors[team.id] =
-                            error.errors.name ?? 'That team could not be saved.';
+                            error.errors.name ??
+                            'That team could not be saved.';
                     }
                 }
             }
@@ -332,7 +323,11 @@ function ClubTeamsEditor({
                                         </label>
                                         {(logoPreview || club.logo) && (
                                             <img
-                                                src={logoPreview ?? club.logo ?? ''}
+                                                src={
+                                                    logoPreview ??
+                                                    club.logo ??
+                                                    ''
+                                                }
                                                 alt=""
                                                 className="mt-2 size-40 rounded-2xl object-contain"
                                             />
@@ -426,7 +421,10 @@ function ClubTeamsEditor({
                                                 Select a town or city
                                             </option>
                                             {locations.map((place) => (
-                                                <option key={place} value={place}>
+                                                <option
+                                                    key={place}
+                                                    value={place}
+                                                >
                                                     {place}
                                                 </option>
                                             ))}
@@ -436,41 +434,6 @@ function ClubTeamsEditor({
                                             className="mt-2"
                                         />
                                     </div>
-                                    {canAssignAdmin && (
-                                        <div>
-                                            <label className="text-sm text-[var(--tl-faded)]">
-                                                Club admin
-                                            </label>
-                                            <select
-                                                value={details.data.admin_id}
-                                                onChange={(event) =>
-                                                    details.setData(
-                                                        'admin_id',
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                aria-label="Club admin"
-                                                className={`${fieldClass} mt-1 w-full`}
-                                            >
-                                                <option value="">
-                                                    Please select
-                                                </option>
-                                                {adminChoices.map((person) => (
-                                                    <option
-                                                        key={person.id}
-                                                        value={person.id}
-                                                    >
-                                                        {person.name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <InputError
-                                                message={details.errors.admin_id}
-                                                className="mt-2"
-                                            />
-                                        </div>
-                                    )}
-
                                 </div>
                             </form>
                         ) : (
@@ -540,34 +503,40 @@ function ClubTeamsEditor({
                                     <ul className="mt-4 divide-y divide-white/10">
                                         {teamList.map((team) => (
                                             <TeamRow
-                                            key={team.id}
-                                            team={team}
-                                            error={teamErrors[team.id]}
-                                            onName={(name) => {
-                                                setTeamErrors((current) => {
-                                                    const next = { ...current };
-                                                    delete next[team.id];
+                                                key={team.id}
+                                                team={team}
+                                                error={teamErrors[team.id]}
+                                                onName={(name) => {
+                                                    setTeamErrors((current) => {
+                                                        const next = {
+                                                            ...current,
+                                                        };
+                                                        delete next[team.id];
 
-                                                    return next;
-                                                });
-                                                setTeamList((current) =>
-                                                    current.map((item) =>
-                                                        item.id === team.id
-                                                            ? { ...item, name }
-                                                            : item,
-                                                    ),
-                                                );
-                                            }}
-                                            onRemoved={() =>
-                                                setTeamList((current) =>
-                                                    current.filter(
-                                                        (item) =>
-                                                            item.id !== team.id,
-                                                    ),
-                                                )
-                                            }
-                                            onDeleteError={setDeleteError}
-                                        />
+                                                        return next;
+                                                    });
+                                                    setTeamList((current) =>
+                                                        current.map((item) =>
+                                                            item.id === team.id
+                                                                ? {
+                                                                      ...item,
+                                                                      name,
+                                                                  }
+                                                                : item,
+                                                        ),
+                                                    );
+                                                }}
+                                                onRemoved={() =>
+                                                    setTeamList((current) =>
+                                                        current.filter(
+                                                            (item) =>
+                                                                item.id !==
+                                                                team.id,
+                                                        ),
+                                                    )
+                                                }
+                                                onDeleteError={setDeleteError}
+                                            />
                                         ))}
                                         {draftOpen && (
                                             <NewTeamRow
@@ -606,7 +575,7 @@ function ClubTeamsEditor({
                                             .map((person) => person.id)
                                             .join('-')}
                                         clubId={club.id}
-                                        adminId={club.admin_id}
+                                        adminIds={club.admin_ids}
                                         canAssignAdmin={canAssignAdmin}
                                         members={members}
                                         users={users}
@@ -624,7 +593,9 @@ function ClubTeamsEditor({
                                                 className="flex items-center justify-between gap-3 py-3"
                                             >
                                                 <span>{member.name}</span>
-                                                {member.id === club.admin_id && (
+                                                {club.admin_ids.includes(
+                                                    member.id,
+                                                ) && (
                                                     <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
                                                         Club admin
                                                     </span>
@@ -666,14 +637,14 @@ function ClubTeamsEditor({
 
 function ClubMembers({
     clubId,
-    adminId,
+    adminIds,
     canAssignAdmin,
     members,
     users,
     onChanged,
 }: {
     clubId: number;
-    adminId: number | null;
+    adminIds: number[];
     canAssignAdmin: boolean;
     members: Person[];
     users: Person[];
@@ -750,25 +721,41 @@ function ClubMembers({
                         >
                             <span>{member.name}</span>
                             <span className="flex items-center gap-2">
-                                {member.id === adminId && (
+                                {adminIds.includes(member.id) && (
                                     <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
                                         Club admin
                                     </span>
                                 )}
-                                {canAssignAdmin && member.id !== adminId && (
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            api(
-                                                `/api/clubs/${clubId}/users/${member.id}/admin`,
-                                                { method: 'POST' },
-                                            ).then(onChanged)
-                                        }
-                                        className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
-                                    >
-                                        Make club admin
-                                    </button>
-                                )}
+                                {canAssignAdmin &&
+                                    adminIds.includes(member.id) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                api(
+                                                    `/api/clubs/${clubId}/users/${member.id}/admin`,
+                                                    { method: 'DELETE' },
+                                                ).then(onChanged)
+                                            }
+                                            className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                        >
+                                            Remove club admin
+                                        </button>
+                                    )}
+                                {canAssignAdmin &&
+                                    !adminIds.includes(member.id) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                api(
+                                                    `/api/clubs/${clubId}/users/${member.id}/admin`,
+                                                    { method: 'POST' },
+                                                ).then(onChanged)
+                                            }
+                                            className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                        >
+                                            Make club admin
+                                        </button>
+                                    )}
                                 <button
                                     type="button"
                                     onClick={() =>

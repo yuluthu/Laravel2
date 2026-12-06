@@ -7,12 +7,31 @@ const away = 2;
 let nextId = 1;
 
 // Times are run seconds: how long the clock had actually run.
-function card(colour: 'yellow' | 'red' | 'blue', team: number, at: number, releasedAt: number | null = null): TimedEvent {
-    return { id: nextId++, type: 'card', card: colour, team_id: team, run_second: at, released_second: releasedAt };
+function card(
+    colour: 'yellow' | 'red' | 'blue',
+    team: number,
+    at: number,
+    releasedAt: number | null = null,
+): TimedEvent {
+    return {
+        id: nextId++,
+        type: 'card',
+        card: colour,
+        team_id: team,
+        run_second: at,
+        released_second: releasedAt,
+    };
 }
 
 function goal(team: number, at: number): TimedEvent {
-    return { id: nextId++, type: 'goal', card: null, team_id: team, run_second: at, released_second: null };
+    return {
+        id: nextId++,
+        type: 'goal',
+        card: null,
+        team_id: team,
+        run_second: at,
+        released_second: null,
+    };
 }
 
 const scores = (event: TimedEvent) => event.type === 'goal';
@@ -23,7 +42,15 @@ describe('cancelledCards', () => {
         const yellowFirst = card('yellow', home, 305);
         const yellowSecond = card('yellow', home, 310);
         const blue = card('blue', home, 315);
-        const events = [red, yellowFirst, yellowSecond, blue, goal(away, 320), goal(away, 325), goal(away, 330)];
+        const events = [
+            red,
+            yellowFirst,
+            yellowSecond,
+            blue,
+            goal(away, 320),
+            goal(away, 325),
+            goal(away, 330),
+        ];
 
         // Each card with the run second of the score that ended it.
         expect([...cancelledCards(events, scores)]).toEqual([
@@ -57,7 +84,9 @@ describe('cancelledCards', () => {
         const yellow = card('yellow', home, 300);
         const scored = goal(away, 320);
 
-        expect(cancelledCards([yellow, scored], scores).has(yellow.id)).toBe(true);
+        expect(cancelledCards([yellow, scored], scores).has(yellow.id)).toBe(
+            true,
+        );
         // A removed goal is no longer in the events the server sends.
         expect(cancelledCards([yellow], scores).has(yellow.id)).toBe(false);
     });

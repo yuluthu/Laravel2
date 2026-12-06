@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use App\Models\Club;
+use App\Models\Role;
 use App\Models\User;
 
 class ClubAccess
@@ -13,10 +13,6 @@ class ClubAccess
             return false;
         }
 
-        if ($user->is_admin) {
-            return true;
-        }
-
-        return (int) Club::where('id', $clubId)->value('admin_id') === (int) $user->id;
+        return $user->is_admin || $user->hasRole(Role::CLUB_ADMIN, $clubId);
     }
 }

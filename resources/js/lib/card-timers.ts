@@ -65,7 +65,10 @@ export function cancelledCards(
                     card.team_id !== event.team_id &&
                     !cancelled.has(card.id) &&
                     // Already let back on by hand before this score.
-                    !(card.released_second !== null && card.released_second <= at) &&
+                    !(
+                        card.released_second !== null &&
+                        card.released_second <= at
+                    ) &&
                     cardSecondsLeft(card, at) > 0,
             )
             .sort(

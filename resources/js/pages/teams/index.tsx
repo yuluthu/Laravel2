@@ -1,6 +1,6 @@
 import { Head, useForm } from '@inertiajs/react';
-import { useEffect, useState   } from 'react';
-import type {CSSProperties, FormEvent} from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
@@ -101,7 +101,9 @@ export default function TeamsIndex() {
                         list.
                     </p>
                     {deleteError && (
-                        <p className="mt-4 text-sm text-red-300">{deleteError}</p>
+                        <p className="mt-4 text-sm text-red-300">
+                            {deleteError}
+                        </p>
                     )}
 
                     <form
@@ -122,13 +124,19 @@ export default function TeamsIndex() {
                                     minLength={5}
                                     maxLength={255}
                                 />
-                                <InputError message={add.errors.name} className="mt-2" />
+                                <InputError
+                                    message={add.errors.name}
+                                    className="mt-2"
+                                />
                             </div>
                             <div>
                                 <select
                                     value={add.data.club_id}
                                     onChange={(event) =>
-                                        add.setData('club_id', event.target.value)
+                                        add.setData(
+                                            'club_id',
+                                            event.target.value,
+                                        )
                                     }
                                     className={`${fieldClass} w-full`}
                                     disabled={clubs.length === 0}
@@ -163,7 +171,9 @@ export default function TeamsIndex() {
                                 key={club.id}
                                 className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-6"
                             >
-                                <h2 className="text-xl font-semibold">{club.name}</h2>
+                                <h2 className="text-xl font-semibold">
+                                    {club.name}
+                                </h2>
                                 {clubTeams.length === 0 ? (
                                     <p className="mt-3 text-sm text-[var(--tl-faded)]">
                                         No teams attached yet.
@@ -233,8 +243,7 @@ function TeamRow({
         } catch (error) {
             if (error instanceof ApiError) {
                 onDeleteError(
-                    error.errors.delete ??
-                        'That team could not be removed.',
+                    error.errors.delete ?? 'That team could not be removed.',
                 );
             }
         }
@@ -249,7 +258,9 @@ function TeamRow({
                 <div>
                     <input
                         value={form.data.name}
-                        onChange={(event) => form.setData('name', event.target.value)}
+                        onChange={(event) =>
+                            form.setData('name', event.target.value)
+                        }
                         className={`${fieldClass} w-full`}
                         required
                         minLength={5}
@@ -271,7 +282,10 @@ function TeamRow({
                             </option>
                         ))}
                     </select>
-                    <InputError message={form.errors.club_id} className="mt-2" />
+                    <InputError
+                        message={form.errors.club_id}
+                        className="mt-2"
+                    />
                 </div>
                 <div className="flex gap-2">
                     <button
