@@ -202,4 +202,3 @@ class RolesTest extends TestCase
         $this->actingAs($this->admin)->deleteJson("{$url}/{$player->id}")->assertSuccessful();
     }
 }
-
