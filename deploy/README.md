@@ -1,6 +1,6 @@
 # Deploying to a Linux server
 
-Every push to `main` runs the tests and lint, then [the deploy workflow](../.github/workflows/deploy.yml)
+Every push to `main` (production) or `dev` (development) runs the tests and lint, then [the deploy workflow](../.github/workflows/deploy.yml)
 builds the app on GitHub, uploads it over SSH to `releases/<commit>` and runs
 [activate.sh](activate.sh). That script links the shared `.env` and `storage`, runs migrations,
 caches config and routes, then points the `current` symlink at the new release. If a migration
@@ -78,6 +78,31 @@ Commands assume Ubuntu or Debian, a user called `deploy` and the app in `/srv/la
 
 10. **Reverb:** after the first deploy, copy [reverb.service](reverb.service) to
     `/etc/systemd/system/`, then `systemctl enable --now reverb`.
+
+## Development site
+
+Pushes to `dev` deploy the same way, with the settings of the `development` GitHub environment.
+Set it up like production, with its own folder, database, domain and Reverb port so it can't
+touch the live site. These steps assume `/srv/laravel2-dev` and port 8082 on the same server:
+
+1. Folders, database and settings: repeat steps 3 to 5 with `/srv/laravel2-dev`, a new
+   database, and in `shared/.env` the dev `APP_URL` and `REVERB_PORT=8082`.
+2. Apache: a second site from [apache.conf](apache.conf) with the dev domain, `/srv/laravel2-dev`
+   paths, port 8082 in `ProxyPass` and its own log names. Run `certbot` for the dev domain.
+3. GitHub: under Settings > Environments, create `development` and add these variables. Anything
+   left out falls back to the repository's production values.
+
+   | Name | Value |
+   |---|---|
+   | `DEPLOY_ENVIRONMENT` | `development`; the workflow refuses to deploy `dev` without it |
+   | `DEPLOY_PATH` | `/srv/laravel2-dev` |
+   | `VITE_APP_NAME` | e.g. the app's name with "(dev)" |
+   | `VITE_REVERB_APP_KEY` | the dev `REVERB_APP_KEY` |
+   | `VITE_REVERB_HOST` | the dev domain |
+
+   Add `DEPLOY_HOST`, `DEPLOY_USER` and the SSH secrets too if dev is on another server.
+4. Push to `dev`, then add a `reverb-dev.service` copied from [reverb.service](reverb.service)
+   with the `/srv/laravel2-dev` paths and `--port=8082`, and `systemctl enable --now reverb-dev`.
 
 ## Day to day
 
