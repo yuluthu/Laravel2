@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
+import { EventOfficials } from '@/components/event-officials';
 import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
 import type { GameClockState, LiveClock } from '@/components/game-clock';
 import InputError from '@/components/input-error';
@@ -198,9 +199,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
     const liveGames = useLiveGames(`events.${eventId}`);
     const [rosters, setRosters] = useState<Roster[]>([]);
     const [stats, setStats] = useState<EventStats | null>(null);
-    const [tab, setTab] = useState<'event' | 'rosters' | 'stats' | 'staff'>(
-        'event',
-    );
+    const [tab, setTab] = useState<
+        'event' | 'rosters' | 'stats' | 'staff' | 'officials'
+    >('event');
     const [saving, setSaving] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
     const [gameStartOverride, setGameStartOverride] = useState<string | null>(
@@ -479,6 +480,21 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         Staff
                                     </button>
                                 )}
+                                {canEdit && (
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={tab === 'officials'}
+                                        onClick={() => setTab('officials')}
+                                        className={
+                                            tab === 'officials'
+                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                                : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                        }
+                                    >
+                                        Officials
+                                    </button>
+                                )}
                             </div>
                             {tab === 'rosters' ? (
                                 <Rosters
@@ -488,6 +504,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                 />
                             ) : tab === 'stats' ? (
                                 <Stats stats={stats} />
+                            ) : tab === 'officials' ? (
+                                <EventOfficials eventId={eventId} />
                             ) : tab === 'staff' ? (
                                 <EventAdmins
                                     eventId={eventId}

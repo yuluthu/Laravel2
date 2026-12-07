@@ -5,10 +5,14 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Models\RefereeTest;
+use App\Models\UserRefereeTest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -22,6 +26,19 @@ class ProfileController extends Controller
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'refereeTests' => $this->refereeTests($request->user()->id),
+        ]);
+    }
+
+    /** Every referee test, with whether this user has passed it. */
+    private function refereeTests(int $user): Collection
+    {
+        $passed = UserRefereeTest::where('user_id', $user)->pluck('referee_test_id')->map(fn ($id) => (int) $id);
+
+        return RefereeTest::orderBy('id')->get(['id', 'name'])->map(fn ($test) => [
+            'id' => (int) $test->id,
+            'name' => $test->name,
+            'passed' => $passed->contains((int) $test->id),
         ]);
     }
 
@@ -30,13 +47,24 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $request->user()->fill($request->safe()->except('tests'));
 
         if ($request->user()->isDirty('email')) {
             $request->user()->email_verified_at = null;
         }
 
-        $request->user()->save();
+        $tests = $request->validated('tests') ?? [];
+        $user = $request->user()->id;
+
+        DB::transaction(function () use ($request, $user, $tests) {
+            $request->user()->save();
+
+            UserRefereeTest::where('user_id', $user)->whereNotIn('referee_test_id', $tests)->delete();
+
+            foreach ($tests as $test) {
+                UserRefereeTest::firstOrCreate(['user_id' => $user, 'referee_test_id' => $test]);
+            }
+        });
 
         return to_route('profile.edit');
     }

@@ -12,6 +12,7 @@ import {
     useNow,
 } from '@/components/game-clock';
 import type { GameClockState } from '@/components/game-clock';
+import { GameOfficials } from '@/components/game-officials';
 import { Spinner } from '@/components/ui/spinner';
 import {
     cancelledCards,
@@ -286,6 +287,7 @@ export default function EventGame({
     const [playerFor, setPlayerFor] = useState<Record<number, string>>({});
     const [confirmingFlag, setConfirmingFlag] = useState<number | null>(null);
     const [editing, setEditing] = useState<number | null>(null);
+    const [tab, setTab] = useState<'game' | 'officials'>('game');
     const stopwatch = useStopwatch(
         `/api/events/${eventId}/games/${gameId}/clock`,
         setPageError,
@@ -627,7 +629,38 @@ export default function EventGame({
                             </p>
                         )}
                     </div>
-                    {game && (
+                    <div className="mt-8 flex gap-2" role="tablist">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'game'}
+                            onClick={() => setTab('game')}
+                            className={
+                                tab === 'game'
+                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                    : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                            }
+                        >
+                            Game
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'officials'}
+                            onClick={() => setTab('officials')}
+                            className={
+                                tab === 'officials'
+                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
+                                    : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                            }
+                        >
+                            Officials
+                        </button>
+                    </div>
+                    {tab === 'officials' && (
+                        <GameOfficials eventId={eventId} gameId={gameId} />
+                    )}
+                    {game && tab === 'game' && (
                         <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
                             <div className="flex items-start justify-between gap-3 px-6 pt-6">
                                 <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center">

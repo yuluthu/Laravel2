@@ -4,6 +4,7 @@ import type { CSSProperties, PropsWithChildren } from 'react';
 import { AppHeader } from '@/components/app-header';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { toUrl } from '@/lib/utils';
+import { edit as editAccount } from '@/routes/account';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
@@ -43,6 +44,7 @@ const sections = [
     { title: 'Profile', href: edit() },
     { title: 'Security', href: editSecurity() },
     { title: 'Appearance', href: editAppearance() },
+    { title: 'Account', href: editAccount() },
 ];
 
 export default function SettingsLayout({ children }: PropsWithChildren) {

@@ -23,5 +23,6 @@ class DatabaseSeeder extends Seeder
         $apiToken = $user->createToken('api');
         $this->command->info('API Token for sample user: '.$apiToken->plainTextToken);
 
+        $this->call(DemoDataSeeder::class);
     }
 }

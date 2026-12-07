@@ -26,6 +26,8 @@ export type BoardFixture = {
     live: boolean;
     // Null until the game clock has been started.
     clock: GameClockState | null;
+    // On the user's own board: what they do in the game, e.g. "Playing for Harriers" or "Head referee".
+    role: string | null;
 };
 
 export type BoardData = {
@@ -38,7 +40,6 @@ export type BoardData = {
 
 type BoardProps = {
     initial?: BoardData | null;
-    summary?: boolean;
     logos?: boolean;
     roster?: boolean;
     className?: string;
@@ -46,7 +47,6 @@ type BoardProps = {
 
 export default function Board({
     initial = null,
-    summary = false,
     logos = false,
     roster = false,
     className = '',
@@ -84,9 +84,15 @@ export default function Board({
                     className="absolute inset-0 rounded-2xl"
                 />
                 <div>
-                    <p className="text-xs text-[var(--tl-dark)]">
-                        {fixture.group}
-                    </p>
+                    {fixture.role ? (
+                        <p className="text-xs font-medium text-[var(--tl-primary)]">
+                            {fixture.role}
+                        </p>
+                    ) : (
+                        <p className="text-xs text-[var(--tl-dark)]">
+                            {fixture.group}
+                        </p>
+                    )}
                     {logos ? (
                         <p className="mt-2 flex items-center gap-3">
                             <TeamMark team={teamA} />
@@ -133,16 +139,6 @@ export default function Board({
 
     return (
         <div className={className}>
-            {summary && (
-                <dl className="mb-8 grid gap-4 sm:grid-cols-3">
-                    <Stat
-                        label="Events"
-                        value={String(board?.events.length ?? 0)}
-                    />
-                    <Stat label="Teams" value={String(teams.length)} />
-                    <Stat label="Fixtures" value={String(fixtures.length)} />
-                </dl>
-            )}
             <section className="rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-5 shadow-[0_30px_80px_-40px_rgba(200,162,200,0.45)]">
                 <div className="mb-4 flex items-center justify-between gap-3">
                     <h2 className="text-lg font-semibold">Upcoming games</h2>
@@ -171,15 +167,6 @@ export default function Board({
                     ))}
                 </div>
             </section>
-        </div>
-    );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] px-5 py-4">
-            <dt className="text-sm text-[var(--tl-faded)]">{label}</dt>
-            <dd className="mt-1 text-2xl font-semibold">{value}</dd>
         </div>
     );
 }

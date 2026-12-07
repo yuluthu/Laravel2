@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Event;
 use App\Models\EventRoster;
 use App\Models\Game;
+use App\Models\GameOfficial;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,9 +51,15 @@ class BoardTest extends TestCase
         $shown = $game($cup, $other, $mine);
         $game($cup, $other, $third);   // not their team
         $game($league, $mine, $other); // their team, but not rostered at this event
+        $refereeing = $game($league, $other, $third);
+        GameOfficial::create(['game_id' => $refereeing->id, 'user_id' => $player->id, 'position' => 1, 'slot' => 1]);
 
         $this->actingAs($player)->getJson('/api/board?roster=1')
-            ->assertJsonPath('fixtures.*.game_id', [$shown->id])
-            ->assertJsonPath('events.*.name', ['Cup']);
+            ->assertJsonPath('fixtures.*.game_id', [$shown->id, $refereeing->id])
+            ->assertJsonPath('fixtures.*.role', ['Playing for Mine', 'Head referee'])
+            ->assertJsonPath('events.*.name', ['Cup', 'League']);
+
+        // The public board shows everything, with no role.
+        $this->getJson('/api/board')->assertJsonCount(4, 'fixtures')->assertJsonPath('fixtures.0.role', null);
     }
 }

@@ -15,6 +15,7 @@ export function UserSearch<T extends SearchablePerson>({
     renderPerson = (person) => person.name,
     actionLabel = 'Add',
     actionAriaLabel,
+    confirmPick = () => null,
     disabled = false,
     placeholder = 'Search people',
     ariaLabel = 'Search people',
@@ -28,12 +29,15 @@ export function UserSearch<T extends SearchablePerson>({
     renderPerson?: (person: T) => ReactNode;
     actionLabel?: string;
     actionAriaLabel?: (person: T) => string;
+    /** A message to confirm before picking this person, or null to pick straight away. */
+    confirmPick?: (person: T) => string | null;
     disabled?: boolean;
     placeholder?: string;
     ariaLabel?: string;
     limit?: number;
 }) {
     const [query, setQuery] = useState('');
+    const [confirming, setConfirming] = useState<number | null>(null);
     const needle = query.trim().toLowerCase();
     const matches =
         needle === ''
@@ -64,25 +68,70 @@ export function UserSearch<T extends SearchablePerson>({
                 </p>
             ) : (
                 <ul className="mt-2 divide-y divide-white/10">
-                    {matches.map((person) => (
-                        <li
-                            key={person.id}
-                            className="flex items-center justify-between gap-3 py-2"
-                        >
-                            <div className="min-w-0">
-                                {renderPerson(person)}
-                            </div>
-                            <button
-                                type="button"
-                                disabled={disabled}
-                                onClick={() => onPick(person)}
-                                aria-label={actionAriaLabel?.(person)}
-                                className="h-9 shrink-0 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
-                            >
-                                {actionLabel}
-                            </button>
-                        </li>
-                    ))}
+                    {matches.map((person) => {
+                        const warning = confirmPick(person);
+
+                        return (
+                            <li key={person.id} className="py-2">
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        {renderPerson(person)}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={disabled}
+                                        onClick={() =>
+                                            warning === null
+                                                ? onPick(person)
+                                                : setConfirming(person.id)
+                                        }
+                                        aria-label={actionAriaLabel?.(person)}
+                                        aria-expanded={
+                                            warning === null
+                                                ? undefined
+                                                : confirming === person.id
+                                        }
+                                        className="h-9 shrink-0 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                    >
+                                        {actionLabel}
+                                    </button>
+                                </div>
+                                {warning !== null &&
+                                    confirming === person.id && (
+                                        <div
+                                            role="alert"
+                                            className="mt-2 rounded-xl border border-yellow-300/40 px-4 py-3 text-sm"
+                                        >
+                                            <p className="text-yellow-100">
+                                                {warning}
+                                            </p>
+                                            <div className="mt-3 flex gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={disabled}
+                                                    onClick={() => {
+                                                        setConfirming(null);
+                                                        onPick(person);
+                                                    }}
+                                                    className="h-9 rounded-full bg-[var(--tl-primary)] px-4 font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                                >
+                                                    {actionLabel} anyway
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setConfirming(null)
+                                                    }
+                                                    className="h-9 rounded-full border border-white/15 px-4 text-[var(--tl-faded)] hover:text-white"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                            </li>
+                        );
+                    })}
                 </ul>
             )}
         </div>

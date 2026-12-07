@@ -17,6 +17,11 @@ class ProfileUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->profileRules($this->user()->id);
+        return [
+            ...$this->profileRules($this->user()->id),
+            // Referee tests the user says they've passed; the profile form always sends the full set.
+            'tests' => ['nullable', 'array'],
+            'tests.*' => ['integer', 'distinct', 'exists:referee_tests,id'],
+        ];
     }
 }

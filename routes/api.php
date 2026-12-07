@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\ClubsController;
 use App\Http\Controllers\EventsController;
+use App\Http\Controllers\GameOfficialsController;
 use App\Http\Controllers\GamesController;
 use App\Http\Controllers\TeamsController;
 use Illuminate\Support\Facades\Route;
@@ -16,6 +17,7 @@ Route::get('/events', [EventsController::class, 'index'])->name('api.events.inde
 Route::get('/events/{event}', [EventsController::class, 'show'])->name('api.events.show');
 Route::get('/events/{event}/stats', [EventsController::class, 'stats'])->name('api.events.stats');
 Route::get('/events/{event}/games/{game}', [GamesController::class, 'showGame'])->name('api.events.games.show');
+Route::get('/events/{event}/games/{game}/officials', [GameOfficialsController::class, 'show'])->name('api.events.games.officials');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/admin', [AdminController::class, 'show'])->name('api.admin');
@@ -50,5 +52,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/events/{event}/games/{game}/timekeeper', [GamesController::class, 'unlockTimekeeper'])->name('api.events.games.timekeeper.destroy');
     Route::put('/events/{event}/games/{game}/clock', [GamesController::class, 'updateClock'])->name('api.events.games.clock');
     Route::patch('/events/{event}/games/{game}', [GamesController::class, 'updateGame'])->name('api.events.games.update');
+    Route::get('/events/{event}/officials', [GameOfficialsController::class, 'forEvent'])->name('api.events.officials');
+    Route::put('/events/{event}/games/{game}/officials/{position}/{slot}', [GameOfficialsController::class, 'update'])->name('api.events.games.officials.update');
+    Route::delete('/events/{event}/games/{game}/officials/{position}/{slot}', [GameOfficialsController::class, 'destroy'])->name('api.events.games.officials.destroy');
     Route::delete('/events/{event}/games/{game}', [GamesController::class, 'destroyGame'])->name('api.events.games.destroy');
 });

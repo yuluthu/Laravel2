@@ -1,21 +1,25 @@
 import { Transition } from '@headlessui/react';
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
-import DeleteUser from '@/components/delete-user';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { edit } from '@/routes/profile';
 import { send } from '@/routes/verification';
 
+type RefereeTest = { id: number; name: string; passed: boolean };
+
 export default function Profile({
     mustVerifyEmail,
     status,
+    refereeTests,
 }: {
     mustVerifyEmail: boolean;
     status?: string;
+    refereeTests: RefereeTest[];
 }) {
     const { auth } = usePage().props;
 
@@ -105,6 +109,36 @@ export default function Profile({
                                     </div>
                                 )}
 
+                            <fieldset className="grid gap-3">
+                                <legend className="text-sm font-medium">
+                                    Referee tests
+                                </legend>
+                                <p className="text-sm text-muted-foreground">
+                                    Tick the tests you've passed. Event admins
+                                    can then schedule you for those positions in
+                                    games.
+                                </p>
+                                {refereeTests.map((test) => (
+                                    <div
+                                        key={test.id}
+                                        className="flex items-center space-x-3"
+                                    >
+                                        <Checkbox
+                                            id={`referee-test-${test.id}`}
+                                            name="tests[]"
+                                            value={String(test.id)}
+                                            defaultChecked={test.passed}
+                                        />
+                                        <Label
+                                            htmlFor={`referee-test-${test.id}`}
+                                        >
+                                            {test.name}
+                                        </Label>
+                                    </div>
+                                ))}
+                                <InputError message={errors.tests} />
+                            </fieldset>
+
                             <div className="flex items-center gap-4">
                                 <Button
                                     disabled={processing}
@@ -129,8 +163,6 @@ export default function Profile({
                     )}
                 </Form>
             </div>
-
-            <DeleteUser />
         </>
     );
 }
