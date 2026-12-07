@@ -34,7 +34,9 @@ class BoardTest extends TestCase
                 ['id' => $later->id, 'name' => 'Later cup'],
             ])
             ->assertJsonPath('fixtures.*.game_id', [$first->id, $second->id])
-            ->assertJsonPath('fixtures.*.event_id', [$sooner->id, $later->id]);
+            ->assertJsonPath('fixtures.*.event_id', [$sooner->id, $later->id])
+            ->assertJsonPath('fixtures.*.pitch', [1, 1])
+            ->assertJsonPath('fixtures.0.when', $first->start_time->format('D j M · H:i'));
     }
 
     public function test_the_roster_board_shows_only_the_players_own_games_at_each_event(): void

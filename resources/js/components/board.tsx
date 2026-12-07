@@ -23,6 +23,7 @@ export type BoardFixture = {
     team_b_score: number;
     flag_catch_team_id: number | null;
     when: string;
+    pitch: number;
     live: boolean;
     // Null until the game clock has been started.
     clock: GameClockState | null;
@@ -131,6 +132,9 @@ export default function Board({
                         }
                     >
                         {fixture.when}
+                    </p>
+                    <p className="text-xs text-[var(--tl-dark)]">
+                        Pitch {fixture.pitch}
                     </p>
                 </div>
             </li>

@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
+use App\Models\GameOfficial;
 use App\Models\RefereeTest;
 use App\Models\Role;
 use App\Models\Team;
@@ -26,7 +27,7 @@ class DemoDataSeeder extends Seeder
 {
     private const CLUBS = ['Northside Nomads', 'Riverside Rovers', 'Eastgate Eagles', 'Westbrook Wolves'];
 
-    private const PLAYERS_PER_CLUB = 15;
+    private const PLAYERS_PER_CLUB = 20;
 
     private const ADMINS_PER_CLUB = 2;
 
@@ -37,6 +38,7 @@ class DemoDataSeeder extends Seeder
     {
         $places = UkPlaces::all();
         $teams = [];
+        $testsOf = [];
 
         foreach (self::CLUBS as $name) {
             $club = Club::create([
@@ -61,6 +63,7 @@ class DemoDataSeeder extends Seeder
                 foreach ([RefereeTest::HEAD_REFEREE, RefereeTest::ASSISTANT_REFEREE, RefereeTest::FLAG_REFEREE] as $test) {
                     if (random_int(0, 1) === 1) {
                         UserRefereeTest::create(['user_id' => $player->id, 'referee_test_id' => $test]);
+                        $testsOf[$player->id][] = $test;
                     }
                 }
             }
@@ -81,12 +84,17 @@ class DemoDataSeeder extends Seeder
                 'event_type' => 1,
                 'date_start' => $start->toDateString(),
                 'date_end' => $start->copy()->addDays($days - 1)->toDateString(),
+                // Enough for every game in a round to be played at once.
+                'pitches' => intdiv(count($teams), 2),
             ]);
 
-            foreach ($teams as ['team' => $team, 'players' => $players]) {
+            $rostered = [];
+
+            foreach ($teams as $index => ['team' => $team, 'players' => $players]) {
                 EventTeam::create(['event_id' => $event->id, 'team_id' => $team->id, 'active' => 1]);
 
                 $picked = $players->shuffle()->take((int) round(self::PLAYERS_PER_CLUB * self::ROSTER_SHARE))->values();
+                $rostered[$index] = $picked->pluck('id')->all();
 
                 foreach ($picked as $number => $player) {
                     EventRoster::create([
@@ -98,19 +106,58 @@ class DemoDataSeeder extends Seeder
                 }
             }
 
-            // Every team plays every other once, an hour apart from 10:00.
+            // Every team plays every other once (circle method): one round an hour from 10:00,
+            // a round's games all kick off together and no team plays twice in a slot.
             $kickOff = $start->copy()->setTime(10, 0);
+            $order = array_keys($teams);
+            if (count($order) % 2 === 1) {
+                $order[] = null; // bye
+            }
+            $size = count($order);
 
-            foreach ($teams as $a => ['team' => $home]) {
-                foreach (array_slice($teams, $a + 1) as ['team' => $away]) {
-                    Game::create([
-                        'event_id' => (string) $event->id,
-                        'team_a_id' => $home->id,
-                        'team_b_id' => $away->id,
-                        'start_time' => $kickOff,
-                    ]);
-                    $kickOff = $kickOff->copy()->addHour();
+            for ($round = 1; $round < $size; $round++) {
+                $pairs = [];
+                for ($i = 0; $i < $size / 2; $i++) {
+                    [$a, $b] = [$order[$i], $order[$size - 1 - $i]];
+                    if ($a !== null && $b !== null) {
+                        $pairs[] = [$a, $b];
+                    }
                 }
+
+                // Nobody officiates while playing or officiating another game in this slot.
+                $busy = [];
+                foreach (array_merge(...$pairs) as $index) {
+                    $busy += array_fill_keys($rostered[$index], true);
+                }
+
+                foreach ($pairs as $pitch => [$a, $b]) {
+                    $game = Game::create([
+                        'event_id' => (string) $event->id,
+                        'team_a_id' => $teams[$a]['team']->id,
+                        'team_b_id' => $teams[$b]['team']->id,
+                        'start_time' => $kickOff,
+                        'pitch' => $pitch + 1,
+                    ]);
+
+                    // Officials come from the clubs not playing, so there's no conflict of interest.
+                    $pool = collect($teams)->except([$a, $b])->flatMap(fn ($team) => $team['players'])->shuffle();
+
+                    foreach (GameOfficial::POSITIONS as $position => ['slots' => $slots, 'test' => $test]) {
+                        for ($slot = 1; $slot <= $slots; $slot++) {
+                            $official = $pool->first(fn ($player) => ! isset($busy[$player->id])
+                                && ($test === null || in_array($test, $testsOf[$player->id] ?? [], true)));
+
+                            // No one qualified and free: leave the slot empty for an admin to fill.
+                            if ($official !== null) {
+                                GameOfficial::create(['game_id' => $game->id, 'user_id' => $official->id, 'position' => $position, 'slot' => $slot]);
+                                $busy[$official->id] = true;
+                            }
+                        }
+                    }
+                }
+                $kickOff = $kickOff->copy()->addHour();
+                // Keep the first team fixed and rotate the rest one place.
+                array_splice($order, 1, 0, [array_pop($order)]);
             }
         }
     }
