@@ -31,6 +31,7 @@ type EventInfo = {
     date_start: string;
     date_end: string;
     pitches: number;
+    timeouts: number;
 };
 
 type Person = { id: number; name: string };
@@ -194,6 +195,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
         date_start: '',
         date_end: '',
         pitches: '1',
+        timeouts: '1',
         logo: '',
     });
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
@@ -362,6 +364,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             date_start: event.date_start,
             date_end: event.date_end,
             pitches: String(event.pitches),
+            timeouts: String(event.timeouts),
             logo: '',
         });
         details.clearErrors();
@@ -389,6 +392,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             body.append('date_start', details.data.date_start);
             body.append('date_end', details.data.date_end);
             body.append('pitches', details.data.pitches);
+            body.append('timeouts', details.data.timeouts);
 
             if (logo) {
                 body.append('logo', logo);
@@ -736,6 +740,36 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                         className="mt-2"
                                                     />
                                                 </div>
+                                                <div>
+                                                    <label className="text-sm text-[var(--tl-faded)]">
+                                                        Timeouts per team
+                                                    </label>
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={99}
+                                                        value={
+                                                            details.data
+                                                                .timeouts
+                                                        }
+                                                        onChange={(e) =>
+                                                            details.setData(
+                                                                'timeouts',
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        aria-label="Timeouts per team"
+                                                        className={`${fieldClass} mt-1 w-full`}
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            details.errors
+                                                                .timeouts
+                                                        }
+                                                        className="mt-2"
+                                                    />
+                                                </div>
                                             </div>
                                         </form>
                                     ) : (
@@ -785,6 +819,14 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                     </dt>
                                                     <dd className="mt-1 text-lg">
                                                         {event.pitches}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-sm text-[var(--tl-faded)]">
+                                                        Timeouts per team
+                                                    </dt>
+                                                    <dd className="mt-1 text-lg">
+                                                        {event.timeouts}
                                                     </dd>
                                                 </div>
                                             </dl>

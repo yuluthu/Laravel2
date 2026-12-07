@@ -52,6 +52,31 @@ class GameEventsTest extends TestCase
         return "/api/events/{$this->event->id}/games/{$this->game->id}/events/{$gameEvent->id}";
     }
 
+    public function test_each_team_gets_the_events_timeouts_a_game(): void
+    {
+        Events::fake();
+        $timeout = fn (int $team) => $this->actingAs($this->admin)->postJson(
+            "/api/events/{$this->event->id}/games/{$this->game->id}/events",
+            ['type' => 'timeout', 'team_id' => $team, 'minute' => 5, 'second' => 0],
+        );
+
+        // One each by default.
+        $first = $timeout($this->team->id)->assertCreated();
+        $timeout($this->team->id)->assertUnprocessable()->assertJsonPath('errors.type.0', 'That team has no timeouts left.');
+        $timeout((int) $this->game->team_b_id)->assertCreated();
+
+        // A timeout removed as a mistake gives the team it back.
+        $this->actingAs($this->admin)->deleteJson($this->url(GameEvent::find($first->json('id'))))->assertNoContent();
+        $timeout($this->team->id)->assertCreated();
+
+        // An event that allows more.
+        $this->event->update(['timeouts' => 3]);
+        $this->getJson("/api/events/{$this->event->id}/games/{$this->game->id}")->assertJsonPath('event.timeouts', 3);
+        $timeout($this->team->id)->assertCreated();
+        $timeout($this->team->id)->assertCreated();
+        $timeout($this->team->id)->assertUnprocessable();
+    }
+
     public function test_a_roster_shirt_number_credits_that_player(): void
     {
         $goal = $this->goal();

@@ -75,6 +75,7 @@ class PitchesTest extends TestCase
             'date_start' => now()->toDateString(),
             'date_end' => now()->addDay()->toDateString(),
             'pitches' => $pitches,
+            'timeouts' => 1,
         ]);
 
         $update(1)->assertUnprocessable()->assertJsonValidationErrorFor('pitches');

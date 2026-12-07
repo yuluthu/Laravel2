@@ -46,7 +46,7 @@ class EventsController extends Controller
     public function show(Request $request, int $event, GamesController $games): JsonResponse
     {
         $record = Event::where('id', $event)
-            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches']);
+            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches', 'timeouts']);
 
         if ($record === null) {
             throw new NotFoundHttpException;
@@ -105,6 +105,7 @@ class EventsController extends Controller
                 'date_start' => substr((string) $record->date_start, 0, 10),
                 'date_end' => substr((string) $record->date_end, 0, 10),
                 'pitches' => (int) $record->pitches,
+                'timeouts' => (int) $record->timeouts,
             ],
             'teams' => $teams,
             'canEdit' => $canEdit,
@@ -453,6 +454,7 @@ class EventsController extends Controller
             'date_start' => ['required', 'date'],
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
             'pitches' => ['required', 'integer', 'min:'.max(1, $inUse), 'max:50'],
+            'timeouts' => ['required', 'integer', 'min:0', 'max:99'],
             'logo' => Logo::rules(),
         ], [
             'pitches.min' => $inUse > 1 ? "A game is on pitch {$inUse}, so there must be at least {$inUse} pitches." : 'There must be at least 1 pitch.',
@@ -465,6 +467,7 @@ class EventsController extends Controller
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
             'pitches' => (int) $data['pitches'],
+            'timeouts' => (int) $data['timeouts'],
         ]);
 
         return response()->json(null, 204);
