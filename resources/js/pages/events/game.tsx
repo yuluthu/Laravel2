@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
@@ -18,8 +18,11 @@ import {
     cancelledCards,
     cardSecondsLeft,
     releaseNoticeSeconds,
+    runningTimeout,
+    timeoutWarningSeconds,
 } from '@/lib/card-timers';
 import { flagMark } from '@/lib/flag-catch';
+import { releasePrompt } from '@/lib/release-prompts';
 import { show as eventShow } from '@/routes/events';
 
 const themeStyle = {
@@ -269,6 +272,8 @@ export default function EventGame({
     gameId: number;
 }) {
     const [eventName, setEventName] = useState('Event');
+    // Timeouts each team gets per game at this event.
+    const [timeoutsPerTeam, setTimeoutsPerTeam] = useState(1);
     const [game, setGame] = useState<Game | null>(null);
     const [gameEvents, setGameEvents] = useState<GameEvent[]>([]);
     const [players, setPlayers] = useState<Player[]>([]);
@@ -285,7 +290,13 @@ export default function EventGame({
     const [saving, setSaving] = useState<string | null>(null);
     const [pageError, setPageError] = useState<string | null>(null);
     const [playerFor, setPlayerFor] = useState<Record<number, string>>({});
-    const [confirmingFlag, setConfirmingFlag] = useState<number | null>(null);
+    // A flag catch or timeout waiting for its second press, as "teamId-type". It waits
+    // until answered; a timeout's is also dropped when play resumes.
+    const [confirming, setConfirming] = useState<string | null>(null);
+    // Ticks while a timeout runs; real time, as the game clock is paused through it.
+    const [now, setNow] = useState(() => Date.now());
+    // Reminders the timekeeper has dismissed: a release prompt's text, or "timeout-<id>".
+    const [dismissed, setDismissed] = useState<string[]>([]);
     const [editing, setEditing] = useState<number | null>(null);
     const [tab, setTab] = useState<'game' | 'officials'>('game');
     const stopwatch = useStopwatch(
@@ -294,18 +305,24 @@ export default function EventGame({
     );
 
     useEffect(() => {
-        if (confirmingFlag === null) {
+        if (runningTimeout(gameEvents, Date.now()) === null) {
             return;
         }
 
-        const timer = window.setTimeout(() => setConfirmingFlag(null), 4000);
+        const timer = window.setInterval(() => {
+            setNow(Date.now());
 
-        return () => window.clearTimeout(timer);
-    }, [confirmingFlag]);
+            if (runningTimeout(gameEvents, Date.now()) === null) {
+                window.clearInterval(timer);
+            }
+        }, 250);
+
+        return () => window.clearInterval(timer);
+    }, [gameEvents]);
 
     function loadGame() {
         return api<{
-            event: { id: number; name: string };
+            event: { id: number; name: string; timeouts: number };
             game: Game;
             targetScore: number | null;
             canEdit: boolean;
@@ -315,6 +332,7 @@ export default function EventGame({
             players: Player[];
         }>(`/api/events/${eventId}/games/${gameId}`).then((data) => {
             setEventName(data.event.name);
+            setTimeoutsPerTeam(data.event.timeouts);
             setGame(data.game);
             stopwatch.load(data.game.clock);
             setTargetScore(data.targetScore);
@@ -346,13 +364,19 @@ export default function EventGame({
         type: GameEvent['type'],
         card: 'yellow' | 'red' | 'blue' | null = null,
     ) {
-        if (type === 'flag_catch' && confirmingFlag !== teamId) {
-            setConfirmingFlag(teamId);
+        if (
+            (type === 'flag_catch' || type === 'timeout') &&
+            confirming !== `${teamId}-${type}`
+        ) {
+            setConfirming(`${teamId}-${type}`);
 
             return;
         }
 
-        setConfirmingFlag(null);
+        // Only the confirmation just answered goes; another one still waiting stays.
+        setConfirming((current) =>
+            current === `${teamId}-${type}` ? null : current,
+        );
         setPageError(null);
         setSaving(`${teamId}-${type}-${card ?? ''}`);
 
@@ -477,11 +501,23 @@ export default function EventGame({
                     }))
                 }
                 onRecord={(type, card) => recordGameEvent(side.id, type, card)}
+                onCancel={() => setConfirming(null)}
                 saving={saving}
-                confirmingFlag={confirmingFlag === side.id}
+                confirming={
+                    confirming?.startsWith(`${side.id}-`)
+                        ? confirming.slice(`${side.id}-`.length)
+                        : null
+                }
                 flagCatchAvailable={
                     stopwatch.minute >= flagCatchMinute &&
                     !gameEvents.some((item) => item.type === 'flag_catch')
+                }
+                timeoutsLeft={
+                    timeoutsPerTeam -
+                    gameEvents.filter(
+                        (item) =>
+                            item.type === 'timeout' && item.team_id === side.id,
+                    ).length
                 }
             />
         );
@@ -576,10 +612,26 @@ export default function EventGame({
         );
     }
 
+    const timeout = runningTimeout(gameEvents, now);
+
     // Removed events aren't in the list, so this is the catch that counts.
     const flagCatchTeamId = gameEvents.find(
         (item) => item.type === 'flag_catch',
     )?.team_id;
+
+    // Release and handicap calls, for the timekeeper only; none once the flag is caught.
+    const due =
+        recording && flagCatchTeamId === undefined
+            ? releasePrompt(stopwatch.minute * 60 + stopwatch.second)
+            : null;
+    const prompt = due !== null && !dismissed.includes(due) ? due : null;
+    const timeoutReminder =
+        timeout !== null &&
+        canEdit &&
+        timeout.left <= timeoutWarningSeconds &&
+        !dismissed.includes(`timeout-${timeout.timeout.id}`);
+    const dismiss = (key: string) =>
+        setDismissed((current) => [...current, key]);
 
     return (
         <>
@@ -842,8 +894,19 @@ export default function EventGame({
                                         ) : (
                                             <button
                                                 type="button"
-                                                onClick={stopwatch.start}
-                                                className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4]"
+                                                onClick={() => {
+                                                    setConfirming((current) =>
+                                                        current?.endsWith(
+                                                            '-timeout',
+                                                        )
+                                                            ? null
+                                                            : current,
+                                                    );
+                                                    stopwatch.start();
+                                                }}
+                                                // Play waits for the timeout's minute to run out.
+                                                disabled={timeout !== null}
+                                                className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
                                             >
                                                 {stopwatch.minute === 0 &&
                                                 stopwatch.second === 0
@@ -852,6 +915,63 @@ export default function EventGame({
                                             </button>
                                         )}
                                     </div>
+                                </div>
+                            )}
+                            {prompt && (
+                                <div
+                                    role="alert"
+                                    className="mx-6 mt-6 flex items-center justify-between gap-3 rounded-2xl bg-[var(--tl-primary)] px-4 py-3 text-lg font-semibold text-[var(--tl-text)]"
+                                >
+                                    {prompt}
+                                    <DismissButton
+                                        onClick={() => dismiss(prompt)}
+                                    />
+                                </div>
+                            )}
+                            {timeout && (
+                                <div className="mx-6 mt-6 rounded-2xl border border-white/15 bg-[var(--tl-highlight)] px-4 py-3 text-center">
+                                    <p className="text-xs font-medium tracking-wide text-[var(--tl-faded)] uppercase">
+                                        Timeout · {timeout.timeout.team_name}
+                                    </p>
+                                    <p className="text-3xl font-semibold tabular-nums">
+                                        {clock(
+                                            Math.floor(timeout.left / 60),
+                                            timeout.left % 60,
+                                        )}
+                                    </p>
+                                    {timeoutReminder && (
+                                        <div
+                                            role="alert"
+                                            className="mt-1 flex items-center justify-between gap-3 text-left font-semibold text-[var(--tl-primary)]"
+                                        >
+                                            <span>
+                                                Tell the head referee:{' '}
+                                                {timeoutWarningSeconds} seconds
+                                                left
+                                            </span>
+                                            <DismissButton
+                                                onClick={() =>
+                                                    dismiss(
+                                                        `timeout-${timeout.timeout.id}`,
+                                                    )
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                    {recording && (
+                                        <button
+                                            type="button"
+                                            // Removing it gives the team its timeout back.
+                                            onClick={() =>
+                                                removeGameEvent(
+                                                    timeout.timeout.id,
+                                                )
+                                            }
+                                            className="mt-2 h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                        >
+                                            Cancel timeout
+                                        </button>
+                                    )}
                                 </div>
                             )}
                             {cardTimers.length > 0 && (
@@ -971,6 +1091,18 @@ export default function EventGame({
     );
 }
 
+function DismissButton({ onClick }: { onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className="shrink-0 rounded-full border border-current px-3 py-1 text-xs font-semibold hover:bg-white/10"
+        >
+            Dismiss
+        </button>
+    );
+}
+
 // The flag can only be caught once this much game time has passed. Keep in
 // sync with FLAG_CATCH_MINUTE in EventsController.
 const flagCatchMinute = 20;
@@ -1029,21 +1161,28 @@ function TeamGameEventButtons({
     playerId,
     onPlayerChange,
     onRecord,
+    onCancel,
     saving,
-    confirmingFlag,
+    confirming,
     flagCatchAvailable,
+    timeoutsLeft,
 }: {
     side: GameSide;
     players: Player[];
     playerId: string;
     onPlayerChange: (value: string) => void;
+    // Drops a waiting confirmation without recording anything.
+    onCancel: () => void;
     onRecord: (
         type: GameEvent['type'],
         card: 'yellow' | 'red' | 'blue' | null,
     ) => void;
     saving: string | null;
-    confirmingFlag: boolean;
+    // The button type waiting for its second press, if any.
+    confirming: string | null;
     flagCatchAvailable: boolean;
+    // The event sets how many each team gets a game; the server refuses one more too.
+    timeoutsLeft: number;
 }) {
     return (
         <div className="mt-2 flex w-full max-w-xs flex-col gap-2">
@@ -1068,8 +1207,36 @@ function TeamGameEventButtons({
                     )
                     .map((button) => {
                         const key = `${side.id}-${button.type}-${button.card ?? ''}`;
-                        const confirming =
-                            button.type === 'flag_catch' && confirmingFlag;
+                        const confirmingThis = button.type === confirming;
+                        const used =
+                            button.type === 'timeout' && timeoutsLeft <= 0;
+
+                        // The referee's call on a catch: both stay up until one is pressed.
+                        if (button.type === 'flag_catch' && confirmingThis) {
+                            return (
+                                <Fragment key={key}>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onRecord(button.type, null)
+                                        }
+                                        disabled={saving !== null}
+                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-3 py-2 text-sm font-semibold text-[var(--tl-text)] disabled:opacity-50"
+                                    >
+                                        {saving === key && <Spinner />}
+                                        Catch is good
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={onCancel}
+                                        disabled={saving !== null}
+                                        className="inline-flex min-h-10 items-center justify-center rounded-full border border-red-300/50 px-3 py-2 text-sm text-red-200 hover:bg-red-300/10 disabled:opacity-50"
+                                    >
+                                        Catch is no good
+                                    </button>
+                                </Fragment>
+                            );
+                        }
 
                         return (
                             <button
@@ -1078,22 +1245,31 @@ function TeamGameEventButtons({
                                 onClick={() =>
                                     onRecord(button.type, button.card)
                                 }
-                                disabled={saving !== null}
-                                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50 ${
+                                disabled={saving !== null || used}
+                                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm ${
+                                    // Out of timeouts fades further than the brief disable while saving.
+                                    used
+                                        ? 'cursor-not-allowed opacity-30'
+                                        : 'disabled:opacity-50'
+                                } ${
                                     button.type === 'goal' ||
                                     button.type === 'flag_catch'
                                         ? 'col-span-2'
                                         : ''
                                 } ${
-                                    confirming
+                                    confirmingThis
                                         ? 'bg-[var(--tl-primary)] font-semibold text-[var(--tl-text)]'
                                         : button.className
                                 }`}
                             >
                                 {saving === key && <Spinner />}
-                                {confirming
-                                    ? 'Confirm — ends game'
-                                    : button.label}
+                                {confirmingThis
+                                    ? 'Confirm — starts 1:00'
+                                    : used
+                                      ? 'No timeouts left'
+                                      : button.type === 'timeout'
+                                        ? `Timeout (${timeoutsLeft} left)`
+                                        : button.label}
                             </button>
                         );
                     })}

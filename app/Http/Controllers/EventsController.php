@@ -46,7 +46,7 @@ class EventsController extends Controller
     public function show(Request $request, int $event, GamesController $games): JsonResponse
     {
         $record = Event::where('id', $event)
-            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end']);
+            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'timeouts']);
 
         if ($record === null) {
             throw new NotFoundHttpException;
@@ -104,6 +104,7 @@ class EventsController extends Controller
                 'event_type' => (int) $record->event_type,
                 'date_start' => substr((string) $record->date_start, 0, 10),
                 'date_end' => substr((string) $record->date_end, 0, 10),
+                'timeouts' => (int) $record->timeouts,
             ],
             'teams' => $teams,
             'canEdit' => $canEdit,
@@ -448,6 +449,7 @@ class EventsController extends Controller
             'event_type' => ['required', 'integer', Rule::in([1, 2, 3])],
             'date_start' => ['required', 'date'],
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
+            'timeouts' => ['required', 'integer', 'min:0', 'max:99'],
             'logo' => Logo::rules(),
         ]);
 
@@ -457,6 +459,7 @@ class EventsController extends Controller
             'event_type' => (int) $data['event_type'],
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
+            'timeouts' => (int) $data['timeouts'],
         ]);
 
         return response()->json(null, 204);

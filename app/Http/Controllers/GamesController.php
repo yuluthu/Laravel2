@@ -34,14 +34,16 @@ class GamesController extends Controller
             throw new NotFoundHttpException;
         }
 
-        $name = Event::where('id', $event)->value('name');
+        $eventRecord = Event::where('id', $event)->first(['name', 'timeouts']);
         $user = $request->user();
         $canEdit = $this->canTimekeep($user, $event, $game);
 
         return response()->json([
             'event' => [
                 'id' => $event,
-                'name' => $name,
+                'name' => $eventRecord->name,
+                // Timeouts each team gets per game.
+                'timeouts' => (int) $eventRecord->timeouts,
             ],
             'game' => $this->gamePayload($record),
             'targetScore' => $this->gameOutcome($game)['target'],
@@ -154,7 +156,7 @@ class GamesController extends Controller
             ], 422);
         }
 
-        $id = DB::transaction(function () use ($game, $data, $entry, $record) {
+        $id = DB::transaction(function () use ($event, $game, $data, $entry, $record) {
             // Locking the game row makes a second scorer's request wait here, so both checks see the first one's event.
             if (Game::whereKey($game)->lockForUpdate()->value('finished_at') !== null) {
                 return 'That game has finished.';
@@ -162,6 +164,16 @@ class GamesController extends Controller
 
             if ($data['type'] === 'flag_catch' && $this->activeFlagCatch($game) !== null) {
                 return 'The flag has already been caught.';
+            }
+
+            $timeoutsUsed = GameEvent::where('game_id', $game)
+                ->where('team_id', (int) $data['team_id'])
+                ->where('type_id', GameEvent::TIMEOUT)
+                ->where('reverted', 0)
+                ->count();
+
+            if ($data['type'] === 'timeout' && $timeoutsUsed >= (int) Event::where('id', $event)->value('timeouts')) {
+                return 'That team has no timeouts left.';
             }
 
             $id = GameEvent::create([

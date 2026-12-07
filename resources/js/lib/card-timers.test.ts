@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cancelledCards } from './card-timers';
+import { cancelledCards, runningTimeout } from './card-timers';
 import type { TimedEvent } from './card-timers';
 
 const home = 1;
@@ -97,5 +97,28 @@ describe('cancelledCards', () => {
         const events = [yellow, goal(away, 320)];
 
         expect(cancelledCards(events, scores).size).toBe(0);
+    });
+});
+
+describe('runningTimeout', () => {
+    const at = (iso: string) => ({ type: 'timeout', recorded_at: iso });
+    const start = Date.parse('2026-12-07T10:00:00Z');
+
+    it('counts a minute down from when the timeout was recorded', () => {
+        const events = [at('2026-12-07T10:00:00Z')];
+
+        expect(runningTimeout(events, start)?.left).toBe(60);
+        expect(runningTimeout(events, start + 50_500)?.left).toBe(10);
+        expect(runningTimeout(events, start + 59_999)?.left).toBe(1);
+        expect(runningTimeout(events, start + 60_000)).toBeNull();
+    });
+
+    it('ignores other events and timeouts that have ended', () => {
+        const events = [
+            { type: 'goal', recorded_at: '2026-12-07T10:00:30Z' },
+            at('2026-12-07T09:58:00Z'),
+        ];
+
+        expect(runningTimeout(events, start)).toBeNull();
     });
 });
