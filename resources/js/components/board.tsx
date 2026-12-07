@@ -171,15 +171,6 @@ export default function Board({
     );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] px-5 py-4">
-            <dt className="text-sm text-[var(--tl-faded)]">{label}</dt>
-            <dd className="mt-1 text-2xl font-semibold">{value}</dd>
-        </div>
-    );
-}
-
 /**
  * Clocks and scores arrive over the websocket; a reload every minute picks up
  * new fixtures and anything missed while the connection was down.
