@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
+use App\Models\EventRoster;
 use App\Models\Game;
+use App\Models\GameOfficial;
 use App\Models\Team;
 use App\Support\GameClock;
 use App\Support\GameScores;
@@ -41,7 +43,8 @@ class BoardController extends Controller
      *         flag_catch_team_id: int|null,
      *         when: string,
      *         live: bool,
-     *         clock: array{elapsed: int, running: bool}|null
+     *         clock: array{elapsed: int, running: bool}|null,
+     *         role: string|null
      *     }>
      * }
      */
@@ -63,14 +66,20 @@ class BoardController extends Controller
             $games = Game::select('games.*')
                 ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id')
                 ->where('start_time', '>=', now()->subHour(3))
-                ->when($roster, fn ($query) => $query->whereExists(fn ($rostered) => $rostered
-                    // Only games of a team the user is on the roster for, at that game's event.
-                    ->from('event_rosters')
-                    ->whereColumn('event_rosters.event_id', 'games.event_id')
-                    ->where('event_rosters.user_id', $userId ?? 0)
-                    ->where(fn ($team) => $team
-                        ->whereColumn('event_rosters.team_id', 'games.team_a_id')
-                        ->orWhereColumn('event_rosters.team_id', 'games.team_b_id'))))
+                // Only the user's own games: their team plays (they're on its roster at that
+                // game's event), or they're scheduled to officiate.
+                ->when($roster, fn ($query) => $query->where(fn ($own) => $own
+                    ->whereExists(fn ($rostered) => $rostered
+                        ->from('event_rosters')
+                        ->whereColumn('event_rosters.event_id', 'games.event_id')
+                        ->where('event_rosters.user_id', $userId ?? 0)
+                        ->where(fn ($team) => $team
+                            ->whereColumn('event_rosters.team_id', 'games.team_a_id')
+                            ->orWhereColumn('event_rosters.team_id', 'games.team_b_id')))
+                    ->orWhereExists(fn ($officiating) => $officiating
+                        ->from('game_officials')
+                        ->whereColumn('game_officials.game_id', 'games.id')
+                        ->where('game_officials.user_id', $userId ?? 0))))
                 ->orderBy('start_time')
                 ->orderBy('id')
                 ->limit(8)
@@ -80,6 +89,7 @@ class BoardController extends Controller
             // In the order their first game comes up.
             $eventIds = $games->pluck('event_id')->map(fn ($id) => (int) $id)->unique()->values();
             $names = Event::whereIn('id', $eventIds)->pluck('name', 'id');
+            $roles = $roster && $userId !== null ? $this->roles($games, $userId, $teams->pluck('name', 'id')) : [];
 
             return [
                 'events' => $eventIds->map(fn (int $id) => ['id' => $id, 'name' => $names[$id] ?? 'Event'])->all(),
@@ -89,7 +99,7 @@ class BoardController extends Controller
                     'name' => $team->name,
                     'logo' => Logo::url($team->logo),
                 ])->values()->all(),
-                'fixtures' => $games->map(function ($game) use ($goals) {
+                'fixtures' => $games->map(function ($game) use ($goals, $roles) {
                     $kickoff = Carbon::parse($game->start_time);
 
                     return [
@@ -104,6 +114,7 @@ class BoardController extends Controller
                         'when' => $kickoff->format('D · H:i'),
                         'live' => $kickoff->lessThanOrEqualTo(now()),
                         'clock' => $game->started_at === null ? null : GameClock::payload($game),
+                        'role' => $roles[(int) $game->id] ?? null,
                     ];
                 })->values()->all(),
             ];
@@ -113,5 +124,41 @@ class BoardController extends Controller
         }
 
         return $empty;
+    }
+
+    /**
+     * What the user does in each game: "Playing for Harriers", or their officials position.
+     *
+     * @return array<int, string> keyed by game id
+     */
+    private function roles($games, int $userId, $teamNames): array
+    {
+        $teamAt = EventRoster::where('user_id', $userId)
+            ->whereIn('event_id', $games->pluck('event_id')->map(fn ($id) => (int) $id)->unique())
+            ->pluck('team_id', 'event_id');
+        $positions = GameOfficial::where('user_id', $userId)
+            ->whereIn('game_id', $games->pluck('id'))
+            ->pluck('position', 'game_id');
+
+        $roles = [];
+
+        foreach ($games as $game) {
+            $team = (int) ($teamAt[(int) $game->event_id] ?? 0);
+            $parts = [];
+
+            if (in_array($team, [(int) $game->team_a_id, (int) $game->team_b_id], true)) {
+                $parts[] = 'Playing for '.$teamNames[$team];
+            }
+
+            if (isset($positions[$game->id])) {
+                $parts[] = GameOfficial::POSITIONS[$positions[$game->id]]['label'];
+            }
+
+            if ($parts !== []) {
+                $roles[(int) $game->id] = implode(' · ', $parts);
+            }
+        }
+
+        return $roles;
     }
 }

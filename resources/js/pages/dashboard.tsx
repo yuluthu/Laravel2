@@ -27,18 +27,11 @@ export default function Dashboard() {
                 <AppHeader />
 
                 <main className="mx-auto max-w-6xl px-5 py-12">
-                    <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
-                        Dashboard
-                    </p>
                     <h1 className="mt-2 text-4xl font-semibold tracking-tight">
                         Good to see you, {name}.
                     </h1>
-                    <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
-                        The latest event, the sides in it, and the fixtures
-                        still to come.
-                    </p>
 
-                    <Board summary logos roster className="mt-10" />
+                    <Board logos roster className="mt-10" />
                 </main>
             </div>
         </>
