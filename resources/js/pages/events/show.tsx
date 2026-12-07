@@ -30,6 +30,7 @@ type EventInfo = {
     event_type: number;
     date_start: string;
     date_end: string;
+    pitches: number;
     timeouts: number;
 };
 
@@ -69,6 +70,7 @@ type GameSide = {
 type Game = {
     id: number;
     start_time: string;
+    pitch: number;
     started: boolean;
     clock: GameClockState;
     finished: boolean;
@@ -192,6 +194,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
         event_type: '1',
         date_start: '',
         date_end: '',
+        pitches: '1',
         timeouts: '1',
         logo: '',
     });
@@ -214,6 +217,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
         team_a_id: '',
         team_b_id: '',
         start_time: '',
+        pitch: '1',
     });
 
     useEffect(() => {
@@ -330,7 +334,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
                 },
             });
             setGames((current) => sortGames([...current, created]));
+            // The pitch stays, as admins often fill one pitch's day in order.
             gameForm.setData({
+                ...gameForm.data,
                 team_a_id: '',
                 team_b_id: '',
                 start_time: '',
@@ -357,6 +363,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             event_type: String(event.event_type),
             date_start: event.date_start,
             date_end: event.date_end,
+            pitches: String(event.pitches),
             timeouts: String(event.timeouts),
             logo: '',
         });
@@ -384,6 +391,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             body.append('event_type', details.data.event_type);
             body.append('date_start', details.data.date_start);
             body.append('date_end', details.data.date_end);
+            body.append('pitches', details.data.pitches);
             body.append('timeouts', details.data.timeouts);
 
             if (logo) {
@@ -705,6 +713,35 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 </div>
                                                 <div>
                                                     <label className="text-sm text-[var(--tl-faded)]">
+                                                        Pitches
+                                                    </label>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={50}
+                                                        value={
+                                                            details.data.pitches
+                                                        }
+                                                        onChange={(e) =>
+                                                            details.setData(
+                                                                'pitches',
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        aria-label="Pitches"
+                                                        className={`${fieldClass} mt-1 w-full`}
+                                                        required
+                                                    />
+                                                    <InputError
+                                                        message={
+                                                            details.errors
+                                                                .pitches
+                                                        }
+                                                        className="mt-2"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-sm text-[var(--tl-faded)]">
                                                         Timeouts per team
                                                     </label>
                                                     <input
@@ -778,6 +815,14 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 </div>
                                                 <div>
                                                     <dt className="text-sm text-[var(--tl-faded)]">
+                                                        Pitches
+                                                    </dt>
+                                                    <dd className="mt-1 text-lg">
+                                                        {event.pitches}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt className="text-sm text-[var(--tl-faded)]">
                                                         Timeouts per team
                                                     </dt>
                                                     <dd className="mt-1 text-lg">
@@ -802,7 +847,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                             {canAddGames && (
                                                 <form
                                                     onSubmit={createGame}
-                                                    className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_13rem_auto] xl:items-start"
+                                                    className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_8rem_13rem_auto] xl:items-start"
                                                 >
                                                     <TeamChoice
                                                         label="First team"
@@ -868,6 +913,22 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                             })
                                                         }
                                                     />
+                                                    <PitchChoice
+                                                        value={
+                                                            gameForm.data.pitch
+                                                        }
+                                                        pitches={event.pitches}
+                                                        error={
+                                                            gameForm.errors
+                                                                .pitch
+                                                        }
+                                                        onChange={(value) =>
+                                                            gameForm.setData(
+                                                                'pitch',
+                                                                value,
+                                                            )
+                                                        }
+                                                    />
                                                     <div>
                                                         <input
                                                             type="datetime-local"
@@ -927,6 +988,9 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                                 ]
                                                             }
                                                             teams={teams}
+                                                            pitches={
+                                                                event.pitches
+                                                            }
                                                             eventId={eventId}
                                                             canEdit={canEdit}
                                                             onSaved={(saved) =>
@@ -1715,6 +1779,7 @@ function GameTile({
     clockSince,
     liveClock,
     teams,
+    pitches,
     eventId,
     canEdit,
     onSaved,
@@ -1724,6 +1789,7 @@ function GameTile({
     clockSince: number;
     liveClock: LiveClock | undefined;
     teams: SignedUpTeam[];
+    pitches: number;
     eventId: number;
     canEdit: boolean;
     onSaved: (game: Game) => void;
@@ -1736,6 +1802,7 @@ function GameTile({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
         start_time: game.start_time,
+        pitch: String(game.pitch),
     });
     const [date, time] = game.start_time.split('T');
 
@@ -1798,6 +1865,12 @@ function GameTile({
                         required
                     />
                     <InputError message={form.errors.start_time} />
+                    <PitchChoice
+                        value={form.data.pitch}
+                        pitches={pitches}
+                        error={form.errors.pitch}
+                        onChange={(value) => form.setData('pitch', value)}
+                    />
                     <div className="flex gap-2">
                         <button
                             type="submit"
@@ -1887,6 +1960,10 @@ function GameTile({
                                 ·
                             </span>
                             {time}
+                            <span className="mx-2 text-[var(--tl-dark)]">
+                                ·
+                            </span>
+                            Pitch {game.pitch}
                             {game.finished && (
                                 <span className="mx-2 text-[var(--tl-dark)]">
                                     ·
@@ -1919,6 +1996,37 @@ function GameTile({
                 </>
             )}
         </li>
+    );
+}
+
+function PitchChoice({
+    value,
+    pitches,
+    error,
+    onChange,
+}: {
+    value: string;
+    pitches: number;
+    error?: string;
+    onChange: (value: string) => void;
+}) {
+    return (
+        <div>
+            <select
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                aria-label="Pitch"
+                className={`${selectClass} w-full`}
+                required
+            >
+                {Array.from({ length: pitches }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                        Pitch {i + 1}
+                    </option>
+                ))}
+            </select>
+            <InputError message={error} className="mt-2" />
+        </div>
     );
 }
 

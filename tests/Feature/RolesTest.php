@@ -105,7 +105,7 @@ class RolesTest extends TestCase
 
     public function test_an_event_admin_runs_only_their_event(): void
     {
-        $details = ['name' => 'Renamed', 'event_type' => 1, 'date_start' => now()->toDateString(), 'date_end' => now()->toDateString(), 'timeouts' => 1];
+        $details = ['name' => 'Renamed', 'event_type' => 1, 'date_start' => now()->toDateString(), 'date_end' => now()->toDateString(), 'pitches' => 1, 'timeouts' => 1];
         $mine = Event::forceCreate(['name' => 'Mine'] + $details);
         $other = Event::forceCreate(['name' => 'Other'] + $details);
 
