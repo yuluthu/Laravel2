@@ -7,11 +7,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['event_id', 'team_a_id', 'team_b_id', 'start_time'])]
+#[Fillable(['event_id', 'team_a_id', 'team_b_id', 'start_time', 'pitch'])]
 class Game extends Model
 {
     /** @use HasFactory<GameFactory> */
     use HasFactory;
+
+    /** Games starting within this many minutes of each other share a time slot. */
+    public const CLASH_MINUTES = 50;
 
     /** No 0/O or 1/I, so a code read off paper can't be misread. */
     private const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -18,9 +18,6 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 /** Who is scheduled to officiate a game. Everyone can see it; that event's admins change it. */
 class GameOfficialsController extends Controller
 {
-    /** Minutes either side of a game's start that count as the same time for double bookings. */
-    private const CLASH_MINUTES = 50;
-
     public function show(Request $request, int $event, int $game): JsonResponse
     {
         $record = $this->findGame($event, $game);
@@ -190,7 +187,7 @@ class GameOfficialsController extends Controller
 
     /**
      * Double bookings: people officiating, or on a roster for a team playing, in another
-     * game starting within CLASH_MINUTES of this one, at any event.
+     * game starting within Game::CLASH_MINUTES of this one, at any event.
      *
      * @return array<int, list<string>> warnings keyed by user id
      */
@@ -201,8 +198,8 @@ class GameOfficialsController extends Controller
             ->join('teams as team_b', 'team_b.id', '=', 'games.team_b_id')
             ->where('games.id', '!=', $game->id)
             ->whereBetween('games.start_time', [
-                $start->copy()->subMinutes(self::CLASH_MINUTES),
-                $start->copy()->addMinutes(self::CLASH_MINUTES),
+                $start->copy()->subMinutes(Game::CLASH_MINUTES),
+                $start->copy()->addMinutes(Game::CLASH_MINUTES),
             ])
             ->get([
                 'games.id',
