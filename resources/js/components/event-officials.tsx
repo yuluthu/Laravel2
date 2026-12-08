@@ -3,7 +3,7 @@ import { api } from '@/api/client';
 
 type RefereeTest = { id: number; name: string };
 
-type Person = {
+export type Person = {
     id: number;
     name: string;
     /** Their team at this event, if they're on a roster. */
@@ -15,8 +15,37 @@ type Person = {
     scheduled: number;
 };
 
+/** A column to sort by; a number is a referee test's id. */
+type SortColumn = 'name' | 'team' | 'scheduled' | number;
+
+type Sort = { column: SortColumn; direction: 1 | -1 };
+
+/** Sorted by the column, then by name. No team sorts first, and passing a test before not. */
+export function sortOfficials<T extends Person>(people: T[], sort: Sort): T[] {
+    const value = (person: T): string | number =>
+        sort.column === 'name'
+            ? person.name
+            : sort.column === 'team'
+              ? (person.team ?? '')
+              : sort.column === 'scheduled'
+                ? person.scheduled
+                : person.tests.includes(sort.column)
+                  ? 0
+                  : 1;
+
+    return people.slice().sort((a, b) => {
+        const [x, y] = [value(a), value(b)];
+        const order =
+            typeof x === 'string'
+                ? x.localeCompare(y as string)
+                : x - (y as number);
+
+        return sort.direction * order || a.name.localeCompare(b.name);
+    });
+}
+
 const fieldClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 /** Everyone who could officiate at an event, searchable and filterable, for its admins to plan with. */
 export function EventOfficials({ eventId }: { eventId: number }) {
@@ -29,6 +58,7 @@ export function EventOfficials({ eventId }: { eventId: number }) {
     const [needed, setNeeded] = useState<number[]>([]);
     const [notPlaying, setNotPlaying] = useState(false);
     const [notScheduled, setNotScheduled] = useState(false);
+    const [sort, setSort] = useState<Sort>({ column: 'name', direction: 1 });
 
     useEffect(() => {
         api<{ tests: RefereeTest[]; people: Person[] }>(
@@ -41,16 +71,28 @@ export function EventOfficials({ eventId }: { eventId: number }) {
     }
 
     const needle = query.trim().toLowerCase();
-    const shown = data.people.filter(
-        (person) =>
-            (needle === '' ||
-                [person.name, person.team, person.club].some((text) =>
-                    text?.toLowerCase().includes(needle),
-                )) &&
-            needed.every((test) => person.tests.includes(test)) &&
-            (!notPlaying || person.team === null) &&
-            (!notScheduled || person.scheduled === 0),
+    const shown = sortOfficials(
+        data.people.filter(
+            (person) =>
+                (needle === '' ||
+                    [person.name, person.team, person.club].some((text) =>
+                        text?.toLowerCase().includes(needle),
+                    )) &&
+                needed.every((test) => person.tests.includes(test)) &&
+                (!notPlaying || person.team === null) &&
+                (!notScheduled || person.scheduled === 0),
+        ),
+        sort,
     );
+
+    // A new column sorts ascending; the same one again flips it.
+    function sortBy(column: SortColumn) {
+        setSort((current) => ({
+            column,
+            direction:
+                current.column === column ? (-current.direction as 1 | -1) : 1,
+        }));
+    }
 
     function toggleTest(test: number) {
         setNeeded((current) =>
@@ -61,7 +103,7 @@ export function EventOfficials({ eventId }: { eventId: number }) {
     }
 
     return (
-        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 Available officials
             </h2>
@@ -119,31 +161,41 @@ export function EventOfficials({ eventId }: { eventId: number }) {
             <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                     <thead className="text-[var(--tl-faded)]">
-                        <tr className="border-b border-white/10">
-                            <th scope="col" className="py-2 pr-4 font-medium">
-                                Name
-                            </th>
-                            <th scope="col" className="py-2 pr-4 font-medium">
-                                Team at this event
-                            </th>
+                        <tr className="border-b border-ink/10">
+                            <SortHeader
+                                label="Name"
+                                column="name"
+                                sort={sort}
+                                onSort={sortBy}
+                                className="py-2 pr-4"
+                            />
+                            <SortHeader
+                                label="Team at this event"
+                                column="team"
+                                sort={sort}
+                                onSort={sortBy}
+                                className="py-2 pr-4"
+                            />
                             {data.tests.map((test) => (
-                                <th
+                                <SortHeader
                                     key={test.id}
-                                    scope="col"
-                                    className="py-2 pr-4 text-center font-medium"
-                                >
-                                    {test.name}
-                                </th>
+                                    label={test.name}
+                                    column={test.id}
+                                    sort={sort}
+                                    onSort={sortBy}
+                                    className="py-2 pr-4 text-center"
+                                />
                             ))}
-                            <th
-                                scope="col"
-                                className="py-2 text-right font-medium"
-                            >
-                                Games scheduled
-                            </th>
+                            <SortHeader
+                                label="Games scheduled"
+                                column="scheduled"
+                                sort={sort}
+                                onSort={sortBy}
+                                className="py-2 text-right"
+                            />
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
+                    <tbody className="divide-y divide-ink/10">
                         {shown.map((person) => (
                             <tr key={person.id}>
                                 <td className="py-2 pr-4">{person.name}</td>
@@ -183,5 +235,46 @@ export function EventOfficials({ eventId }: { eventId: number }) {
                 )}
             </div>
         </section>
+    );
+}
+
+function SortHeader({
+    label,
+    column,
+    sort,
+    onSort,
+    className,
+}: {
+    label: string;
+    column: SortColumn;
+    sort: Sort;
+    onSort: (column: SortColumn) => void;
+    className: string;
+}) {
+    const active = sort.column === column;
+
+    return (
+        <th
+            scope="col"
+            aria-sort={
+                active
+                    ? sort.direction === 1
+                        ? 'ascending'
+                        : 'descending'
+                    : 'none'
+            }
+            className={`font-medium ${className}`}
+        >
+            <button
+                type="button"
+                onClick={() => onSort(column)}
+                className={`inline-flex items-center gap-1 hover:text-ink ${active ? 'text-[var(--tl-text)]' : ''}`}
+            >
+                {label}
+                <span aria-hidden className="w-3">
+                    {active ? (sort.direction === 1 ? '▲' : '▼') : ''}
+                </span>
+            </button>
+        </th>
     );
 }

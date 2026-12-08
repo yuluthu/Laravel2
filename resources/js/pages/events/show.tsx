@@ -1,6 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { EventOfficials } from '@/components/event-officials';
@@ -12,16 +12,6 @@ import { UserSearch } from '@/components/user-search';
 import { eventTypeLabel, eventTypeOptions } from '@/lib/event-types';
 import { flagMark } from '@/lib/flag-catch';
 import { index as events } from '@/routes/events';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 type EventInfo = {
     id: number;
@@ -86,6 +76,7 @@ type Game = {
 type StatPlayer = {
     id: number;
     name: string;
+    team_name: string | null;
     club_logo: string | null;
     goals: number;
     yellow_cards: number;
@@ -124,13 +115,13 @@ type Roster = {
 };
 
 const fieldClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 const selectClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 const fileClass =
-    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-text)]';
+    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-on-primary)]';
 
 const months = [
     'Jan',
@@ -420,15 +411,12 @@ export default function EventShow({ eventId }: { eventId: number }) {
     return (
         <>
             <Head title={event?.name ?? 'Event'} />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <Link
                         href={events()}
-                        className="text-sm text-[var(--tl-primary)] hover:text-white"
+                        className="text-sm text-[var(--tl-primary)] hover:text-ink"
                     >
                         All events
                     </Link>
@@ -445,8 +433,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                     onClick={() => setTab('event')}
                                     className={
                                         tab === 'event'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                            : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                     }
                                 >
                                     Event
@@ -458,8 +446,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                     onClick={() => setTab('rosters')}
                                     className={
                                         tab === 'rosters'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                            : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                     }
                                 >
                                     Rosters
@@ -471,8 +459,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                     onClick={() => setTab('stats')}
                                     className={
                                         tab === 'stats'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                            : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                     }
                                 >
                                     Stats
@@ -485,8 +473,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         onClick={() => setTab('staff')}
                                         className={
                                             tab === 'staff'
-                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                                : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                                : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                         }
                                     >
                                         Staff
@@ -500,8 +488,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         onClick={() => setTab('officials')}
                                         className={
                                             tab === 'officials'
-                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                                : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                                : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                         }
                                     >
                                         Officials
@@ -527,7 +515,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                     onChanged={loadEvent}
                                 />
                             ) : (
-                                <section className="mt-6 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
+                                <section className="mt-6 overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)]">
                                     <div className="flex items-center justify-between gap-3 px-6 pt-6">
                                         <h2 className="text-lg font-semibold">
                                             Event details
@@ -536,7 +524,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                             <button
                                                 type="button"
                                                 onClick={startEdit}
-                                                className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                                className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
                                             >
                                                 Edit
                                             </button>
@@ -840,7 +828,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         </div>
                                     )}
                                     <div className="mt-8 px-6">
-                                        <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
+                                        <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
                                             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                                 Games
                                             </h2>
@@ -959,7 +947,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                             savingGame ||
                                                             teams.length < 2
                                                         }
-                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                                     >
                                                         {savingGame && (
                                                             <Spinner />
@@ -1028,7 +1016,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         </section>
                                     </div>
                                     <div className="mt-4 px-6 pb-6">
-                                        <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
+                                        <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
                                             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                                 Signed up teams
                                             </h2>
@@ -1100,7 +1088,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                             availableTeams.length ===
                                                                 0
                                                         }
-                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                                     >
                                                         {saving && <Spinner />}
                                                         Add team
@@ -1112,7 +1100,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                     No teams have signed up yet.
                                                 </p>
                                             ) : (
-                                                <ul className="mt-4 divide-y divide-white/10">
+                                                <ul className="mt-4 divide-y divide-ink/10">
                                                     {teams.map((team) => (
                                                         <li
                                                             key={team.id}
@@ -1132,7 +1120,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                                 className={
                                                                     team.active
                                                                         ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
-                                                                        : 'rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
+                                                                        : 'rounded-full bg-ink/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
                                                                 }
                                                             >
                                                                 {team.active
@@ -1146,12 +1134,12 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                         </section>
                                     </div>
                                     {editing && (
-                                        <div className="flex gap-2 border-t border-white/10 px-6 py-4">
+                                        <div className="flex gap-2 border-t border-ink/10 px-6 py-4">
                                             <button
                                                 type="submit"
                                                 form="event-details"
                                                 disabled={savingDetails}
-                                                className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                                className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                             >
                                                 {savingDetails && <Spinner />}
                                                 Save
@@ -1160,7 +1148,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 type="button"
                                                 onClick={cancelEdit}
                                                 disabled={savingDetails}
-                                                className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
+                                                className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
                                             >
                                                 Cancel
                                             </button>
@@ -1223,7 +1211,7 @@ function EventAdmins({
     }
 
     return (
-        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 Event admins
             </h2>
@@ -1275,7 +1263,7 @@ function EventAdmins({
                     No admins for this event only.
                 </p>
             ) : (
-                <ul className="mt-4 divide-y divide-white/10">
+                <ul className="mt-4 divide-y divide-ink/10">
                     {admins.map((person) => (
                         <li
                             key={person.id}
@@ -1309,7 +1297,7 @@ function EventAdmins({
                                         )
                                     }
                                     aria-label={`Remove ${person.name} as event admin`}
-                                    className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white disabled:opacity-50"
+                                    className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink disabled:opacity-50"
                                 >
                                     Remove
                                 </button>
@@ -1401,7 +1389,7 @@ function PlayerStatList({
     label: (count: number) => string;
 }) {
     return (
-        <section className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 {title}
             </h2>
@@ -1412,7 +1400,7 @@ function PlayerStatList({
             ) : players.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">{empty}</p>
             ) : (
-                <ul className="mt-4 divide-y divide-white/10">
+                <ul className="mt-4 divide-y divide-ink/10">
                     {players.map((player) => {
                         const total = count(player);
 
@@ -1424,7 +1412,7 @@ function PlayerStatList({
                                 <span className="flex min-w-0 items-center gap-3">
                                     <ClubLogo
                                         logo={player.club_logo}
-                                        name={player.name}
+                                        name={player.team_name ?? player.name}
                                     />
                                     <span className="truncate">
                                         {player.name}
@@ -1444,7 +1432,7 @@ function PlayerStatList({
 
 function TeamStats({ teams }: { teams: StatTeam[] | null }) {
     return (
-        <section className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 Teams
             </h2>
@@ -1457,7 +1445,7 @@ function TeamStats({ teams }: { teams: StatTeam[] | null }) {
                     No teams are signed up yet.
                 </p>
             ) : (
-                <ul className="mt-4 divide-y divide-white/10">
+                <ul className="mt-4 divide-y divide-ink/10">
                     <li className="flex items-center justify-between gap-3 py-2 text-xs tracking-wide text-[var(--tl-dark)] uppercase">
                         <span>Team</span>
                         <span className="flex shrink-0 gap-6">
@@ -1496,7 +1484,7 @@ function TeamStats({ teams }: { teams: StatTeam[] | null }) {
 function ClubLogo({ logo, name }: { logo: string | null; name: string }) {
     if (!logo) {
         return (
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-sm font-semibold">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink/10 text-sm font-semibold">
                 {name.slice(0, 1)}
             </span>
         );
@@ -1619,7 +1607,7 @@ function RosterCard({
     }
 
     return (
-        <section className="flex max-h-[600px] flex-col overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="flex max-h-[600px] flex-col overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <div className="shrink-0">
                 <div className="flex items-center gap-3">
                     {roster.club_logo && (
@@ -1687,7 +1675,7 @@ function RosterCard({
                         <button
                             type="submit"
                             disabled={saving || form.data.user_id === ''}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                         >
                             {saving && <Spinner />}
                             Add player
@@ -1701,7 +1689,7 @@ function RosterCard({
                     No players on this roster yet.
                 </p>
             ) : (
-                <ul className="mt-4 min-h-0 flex-1 divide-y divide-white/10 overflow-y-auto pr-3">
+                <ul className="mt-4 min-h-0 flex-1 divide-y divide-ink/10 overflow-y-auto pr-3">
                     {roster.players.map((player) => (
                         <li
                             key={player.id}
@@ -1764,7 +1752,7 @@ function ClubMark({ logo, name }: { logo: string | null; name: string }) {
     }
 
     return (
-        <div className="grid size-16 place-items-center rounded-2xl bg-white/10 text-lg font-semibold">
+        <div className="grid size-16 place-items-center rounded-2xl bg-ink/10 text-lg font-semibold">
             {name.slice(0, 1)}
         </div>
     );
@@ -1837,7 +1825,7 @@ function GameTile({
     }
 
     return (
-        <li className="overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-highlight)]">
+        <li className="overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-highlight)]">
             {editingGame ? (
                 <form onSubmit={save} className="grid gap-3 p-5">
                     <TeamChoice
@@ -1875,7 +1863,7 @@ function GameTile({
                         <button
                             type="submit"
                             disabled={savingGame}
-                            className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold"
+                            className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-on-primary)]"
                         >
                             {savingGame && <Spinner />}
                             Save
@@ -1883,7 +1871,7 @@ function GameTile({
                         <button
                             type="button"
                             onClick={() => setEditingGame(false)}
-                            className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                            className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)]"
                         >
                             Cancel
                         </button>
@@ -1893,7 +1881,7 @@ function GameTile({
                 <>
                     <Link
                         href={`/events/${eventId}/games/${game.id}`}
-                        className="block p-5 hover:bg-white/5"
+                        className="block p-5 hover:bg-ink/5"
                     >
                         {/* Its own line above the second team, so it never covers a logo. */}
                         {game.timekeeper_code && (
@@ -1979,7 +1967,7 @@ function GameTile({
                                 <button
                                     type="button"
                                     onClick={() => setEditingGame(true)}
-                                    className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                    className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
                                 >
                                     Edit
                                 </button>

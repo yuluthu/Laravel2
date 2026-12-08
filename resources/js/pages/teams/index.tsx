@@ -1,19 +1,9 @@
 import { Head, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 type Club = {
     id: number;
@@ -27,7 +17,7 @@ type Team = {
 };
 
 const fieldClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 export default function TeamsIndex() {
     const [clubs, setClubs] = useState<Club[]>([]);
@@ -84,10 +74,7 @@ export default function TeamsIndex() {
     return (
         <>
             <Head title="Teams" />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
@@ -108,7 +95,7 @@ export default function TeamsIndex() {
 
                     <form
                         onSubmit={createTeam}
-                        className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
+                        className="mt-10 rounded-3xl border border-ink/10 bg-[var(--tl-highlight)] p-6"
                     >
                         <h2 className="text-lg font-semibold">Add a team</h2>
                         <div className="mt-4 grid gap-3 md:grid-cols-[1fr_16rem_auto] md:items-start">
@@ -158,7 +145,7 @@ export default function TeamsIndex() {
                             <button
                                 type="submit"
                                 disabled={saving || clubs.length === 0}
-                                className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                             >
                                 Add team
                             </button>
@@ -169,7 +156,7 @@ export default function TeamsIndex() {
                         {teamsByClub.map(({ club, teams: clubTeams }) => (
                             <section
                                 key={club.id}
-                                className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-6"
+                                className="rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-6"
                             >
                                 <h2 className="text-xl font-semibold">
                                     {club.name}
@@ -291,7 +278,7 @@ function TeamRow({
                     <button
                         type="submit"
                         disabled={form.processing}
-                        className="h-10 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                        className="h-10 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                     >
                         Save
                     </button>
@@ -307,7 +294,7 @@ function TeamRow({
                         <button
                             type="button"
                             onClick={() => setConfirming(true)}
-                            className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                            className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)]"
                         >
                             Remove
                         </button>

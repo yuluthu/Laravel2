@@ -1,31 +1,10 @@
 import { Head, Link } from '@inertiajs/react';
-import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
 import Board from '@/components/board';
 import type { BoardData } from '@/components/board';
 import { index as events } from '@/routes/events';
 
-const theme = {
-    colour_background: '120b12',
-    colour_dark: '8f988c',
-    colour_primary: 'c8a2c8',
-    colour_secondary: '372137',
-    colour_text: 'f4f1ea',
-    colour_text_faded: 'c5ccc0',
-    colour_highlight: '5c375c',
-};
-
 type Board = BoardData;
-
-const themeStyle = {
-    '--tl-bg': `#${theme.colour_background}`,
-    '--tl-dark': `#${theme.colour_dark}`,
-    '--tl-primary': `#${theme.colour_primary}`,
-    '--tl-secondary': `#${theme.colour_secondary}`,
-    '--tl-text': `#${theme.colour_text}`,
-    '--tl-faded': `#${theme.colour_text_faded}`,
-    '--tl-highlight': `#${theme.colour_highlight}`,
-} as CSSProperties;
 
 export default function Welcome({
     board,
@@ -36,10 +15,7 @@ export default function Welcome({
     return (
         <>
             <Head title={import.meta.env.VITE_APP_NAME} />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
 
                 <main id="top">
@@ -64,7 +40,7 @@ export default function Welcome({
                             <div className="mt-8 flex flex-wrap items-center gap-3">
                                 <Link
                                     href={events()}
-                                    className={`rounded-full bg-[var(--tl-primary)] px-5 py-3 text-sm font-semibold text-[var(--tl-text)] hover:bg-[var(--tl-primary)]`}
+                                    className={`rounded-full bg-[var(--tl-primary)] px-5 py-3 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary)]`}
                                 >
                                     View Events
                                 </Link>
@@ -75,7 +51,7 @@ export default function Welcome({
                     </section>
                 </main>
 
-                <footer className="border-t border-white/10">
+                <footer className="border-t border-ink/10">
                     <div
                         className={`mx-auto flex max-w-6xl flex-col gap-2 px-5 py-8 text-sm text-[var(--tl-faded)] sm:flex-row sm:items-center sm:justify-between`}
                     >
