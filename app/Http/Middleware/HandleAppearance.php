@@ -17,6 +17,8 @@ class HandleAppearance
     public function handle(Request $request, Closure $next): Response
     {
         View::share('appearance', $request->cookie('appearance') ?? 'system');
+        View::share('font', $request->cookie('font') === 'opendyslexic' ? 'opendyslexic' : 'default');
+        View::share('textSize', in_array($request->cookie('text_size'), ['large', 'larger'], true) ? $request->cookie('text_size') : 'default');
 
         return $next($request);
     }

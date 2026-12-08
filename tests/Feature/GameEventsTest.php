@@ -77,6 +77,16 @@ class GameEventsTest extends TestCase
         $timeout($this->team->id)->assertUnprocessable();
     }
 
+    public function test_stats_give_each_player_the_team_they_played_for(): void
+    {
+        GameEvent::create(['game_id' => $this->game->id, 'team_id' => $this->team->id, 'player_id' => $this->player->id, 'type_id' => GameEvent::GOAL, 'reverted' => 0]);
+
+        $this->actingAs($this->admin)->getJson("/api/events/{$this->event->id}/stats")
+            ->assertOk()
+            ->assertJsonPath('players.0.name', 'Rostered Player')
+            ->assertJsonPath('players.0.team_name', 'Home');
+    }
+
     public function test_a_roster_shirt_number_credits_that_player(): void
     {
         $goal = $this->goal();

@@ -1,20 +1,10 @@
 import { Head, Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { api, ApiError } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { teams as clubTeams } from '@/routes/clubs';
 import { show as eventShow } from '@/routes/events';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 type Counts = {
     users: number;
@@ -179,10 +169,7 @@ export default function AdminIndex() {
     return (
         <>
             <Head title="Admin" />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
@@ -213,8 +200,8 @@ export default function AdminIndex() {
                                 onClick={() => setTab(name)}
                                 className={
                                     tab === name
-                                        ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)]'
-                                        : 'h-10 rounded-full border border-white/15 px-5 text-sm text-[var(--tl-faded)] hover:text-white'
+                                        ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
+                                        : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
                                 }
                             >
                                 {name}
@@ -223,7 +210,7 @@ export default function AdminIndex() {
                     </div>
 
                     {tab === 'Users' && (
-                        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+                        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
                             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                 Users
                             </h2>
@@ -236,19 +223,19 @@ export default function AdminIndex() {
                                     onChange={(e) => setName(e.target.value)}
                                     placeholder="Name"
                                     required
-                                    className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
+                                    className="h-10 rounded-xl border border-ink/10 bg-[var(--tl-bg)] px-3 text-sm"
                                 />
                                 <input
                                     type="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     placeholder="Email address (optional)"
-                                    className="h-10 rounded-xl border border-white/10 bg-[var(--tl-bg)] px-3 text-sm"
+                                    className="h-10 rounded-xl border border-ink/10 bg-[var(--tl-bg)] px-3 text-sm"
                                 />
                                 <button
                                     type="submit"
                                     disabled={saving}
-                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                 >
                                     Add user
                                 </button>
@@ -258,7 +245,7 @@ export default function AdminIndex() {
                                     {formError}
                                 </p>
                             )}
-                            <ul className="mt-4 divide-y divide-white/10">
+                            <ul className="mt-4 divide-y divide-ink/10">
                                 {users.map((user) => (
                                     <li key={user.id} className="py-3">
                                         <UserRoles
@@ -385,8 +372,8 @@ function RoleToggle({
             // Only the colours change with the state, so the button never resizes.
             className={`h-9 rounded-full border px-4 text-sm font-semibold disabled:opacity-50 ${
                 on
-                    ? 'border-[var(--tl-primary)] bg-[var(--tl-primary)] text-[var(--tl-text)]'
-                    : 'border-white/15 text-[var(--tl-faded)] hover:text-white'
+                    ? 'border-[var(--tl-primary)] bg-[var(--tl-primary)] text-[var(--tl-on-primary)]'
+                    : 'border-ink/15 text-[var(--tl-faded)] hover:text-ink'
             }`}
         >
             {label}
@@ -396,7 +383,7 @@ function RoleToggle({
 
 function Stat({ label, value }: { label: string; value?: number }) {
     return (
-        <div className="rounded-3xl border border-white/10 bg-[var(--tl-secondary)] px-5 py-4">
+        <div className="rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] px-5 py-4">
             <dt className="text-sm text-[var(--tl-faded)]">{label}</dt>
             <dd className="mt-1 text-2xl font-semibold">{value ?? '–'}</dd>
         </div>
@@ -405,11 +392,11 @@ function Stat({ label, value }: { label: string; value?: number }) {
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
     return (
-        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 {title}
             </h2>
-            <ul className="mt-4 divide-y divide-white/10">{children}</ul>
+            <ul className="mt-4 divide-y divide-ink/10">{children}</ul>
         </section>
     );
 }

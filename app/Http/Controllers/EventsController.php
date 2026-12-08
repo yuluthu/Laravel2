@@ -173,6 +173,7 @@ class EventsController extends Controller
             ->whereIn('game_events.type_id', [GameEvent::GOAL, GameEvent::YELLOW_CARD, GameEvent::RED_CARD, GameEvent::BLUE_CARD])
             ->get([
                 'game_events.player_id',
+                'game_events.team_id',
                 'game_events.type_id',
             ]);
 
@@ -190,6 +191,8 @@ class EventsController extends Controller
             if (! isset($players[$playerId])) {
                 $players[$playerId] = [
                     'id' => $playerId,
+                    // The team they played for here; its initial stands in for a missing club logo.
+                    'team_name' => $totals[(int) $gameEvent->team_id]['name'] ?? null,
                     'goals' => 0,
                     'yellow_cards' => 0,
                     'red_cards' => 0,
@@ -223,6 +226,7 @@ class EventsController extends Controller
                 return [
                     'id' => $player['id'],
                     'name' => $person->name ?? 'Unknown player',
+                    'team_name' => $player['team_name'],
                     'club_logo' => Logo::url($person?->logo),
                     'goals' => $player['goals'],
                     'yellow_cards' => $player['yellow_cards'],
