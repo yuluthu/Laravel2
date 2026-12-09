@@ -1057,7 +1057,8 @@ export default function EventGame({
                                             stopwatch.second,
                                         )}
                                         {/* The timekeeper can pause/resume without scrolling back up. */}
-                                        {recording && playPauseButton('size-11')}
+                                        {recording &&
+                                            playPauseButton('size-11')}
                                     </div>
                                 )}
                                 {/* Phones: once the card timers below start under the bar, a copy hangs just below it,
