@@ -517,6 +517,37 @@ export default function EventGame({
     const startLabel =
         stopwatch.minute === 0 && stopwatch.second === 0 ? 'Start' : 'Resume';
 
+    // Under the big clock, and (phones) in the pinned bar once that clock has scrolled away.
+    const playPauseButton = (size: string) =>
+        stopwatch.running ? (
+            <button
+                type="button"
+                onClick={stopwatch.pause}
+                aria-label="Pause"
+                title="Pause"
+                className={`grid ${size} shrink-0 place-items-center rounded-full bg-[var(--tl-highlight)] text-[var(--tl-text)] hover:bg-[var(--tl-primary)] hover:text-[var(--tl-on-primary)]`}
+            >
+                <Pause className="size-5 fill-current" />
+            </button>
+        ) : (
+            <button
+                type="button"
+                onClick={() => {
+                    setConfirming((current) =>
+                        current?.endsWith('-timeout') ? null : current,
+                    );
+                    stopwatch.start();
+                }}
+                // Play waits for the timeout's minute to run out.
+                disabled={timeout !== null}
+                aria-label={startLabel}
+                title={startLabel}
+                className={`grid ${size} shrink-0 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50`}
+            >
+                <Play className="size-5 fill-current" />
+            </button>
+        );
+
     // Phones: the pinned bar shows a small copy of the clock, and of the card timers, only
     // once the real ones have scrolled up under it.
     const pinnedBar = useRef<HTMLDivElement>(null);
@@ -540,7 +571,7 @@ export default function EventGame({
         let observer: IntersectionObserver | null = null;
 
         // The site header and the bar cover the top of the screen; the bar grows and
-        // shrinks (cards, the small clock), so measure again whenever it does.
+        // shrinks (the small clock), so measure again whenever it does.
         const watch = () => {
             observer?.disconnect();
             const covered =
@@ -551,16 +582,17 @@ export default function EventGame({
                         if (entry.target === clockShown) {
                             setBigClockInView(entry.isIntersecting);
                         } else {
-                            // Passed means gone off the top, not still waiting further down.
+                            // Passed means its top has started under the bar, not still waiting further down.
                             setCardsPassed(
-                                !entry.isIntersecting &&
-                                    entry.boundingClientRect.top <
-                                        (entry.rootBounds?.top ?? 0),
+                                entry.boundingClientRect.top <
+                                    (entry.rootBounds?.top ?? 0),
                             );
                         }
                     }
                 },
-                { rootMargin: `-${covered}px 0px 0px 0px` },
+                // threshold 1 fires as the cards' top edge slips under the bar.
+                // shortcut: a card list taller than the visible screen never reaches ratio 1, so it pins late; add finer thresholds if that happens.
+                { rootMargin: `-${covered}px 0px 0px 0px`, threshold: [0, 1] },
             );
 
             if (clockShown) {
@@ -1017,20 +1049,24 @@ export default function EventGame({
                                 {(recording
                                     ? !bigClockInView
                                     : game.started) && (
-                                    <p
-                                        className={`mt-1 text-center text-lg font-semibold tabular-nums ${recording ? 'sm:hidden' : ''} ${stopwatch.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                                    <div
+                                        className={`mt-1 flex items-center justify-center gap-3 text-lg font-semibold tabular-nums ${recording ? 'sm:hidden' : ''} ${stopwatch.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
                                     >
                                         {clock(
                                             stopwatch.minute,
                                             stopwatch.second,
                                         )}
-                                    </p>
+                                        {/* The timekeeper can pause/resume without scrolling back up. */}
+                                        {recording && playPauseButton('size-11')}
+                                    </div>
                                 )}
-                                {/* Phones: once the card timers below scroll up under the bar, a copy rides here. */}
+                                {/* Phones: once the card timers below start under the bar, a copy hangs just below it,
+                                    covering the real list as it passes. Overlaid, not in flow, so the bar's height
+                                    doesn't change and it pins and unpins at the same scroll point. */}
                                 {cardTimers.length > 0 &&
                                     cardsSection !== null &&
                                     cardsPassed && (
-                                        <div className="mt-3 flex flex-col gap-2 pb-[5px] sm:hidden">
+                                        <div className="absolute inset-x-0 top-full flex flex-col gap-2 bg-[var(--tl-secondary)] px-6 pt-2 pb-[5px] sm:hidden">
                                             {teamCardTimers(game.team_a)}
                                             {teamCardTimers(game.team_b)}
                                         </div>
@@ -1073,43 +1109,7 @@ export default function EventGame({
                                                 )}
                                             </p>
                                             <div className="flex justify-center sm:order-last sm:basis-full">
-                                                {stopwatch.running ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={
-                                                            stopwatch.pause
-                                                        }
-                                                        aria-label="Pause"
-                                                        title="Pause"
-                                                        className="grid size-12 place-items-center rounded-full bg-[var(--tl-highlight)] text-[var(--tl-text)] hover:bg-[var(--tl-primary)] hover:text-[var(--tl-on-primary)]"
-                                                    >
-                                                        <Pause className="size-5 fill-current" />
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setConfirming(
-                                                                (current) =>
-                                                                    current?.endsWith(
-                                                                        '-timeout',
-                                                                    )
-                                                                        ? null
-                                                                        : current,
-                                                            );
-                                                            stopwatch.start();
-                                                        }}
-                                                        // Play waits for the timeout's minute to run out.
-                                                        disabled={
-                                                            timeout !== null
-                                                        }
-                                                        aria-label={startLabel}
-                                                        title={startLabel}
-                                                        className="grid size-12 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
-                                                    >
-                                                        <Play className="size-5 fill-current" />
-                                                    </button>
-                                                )}
+                                                {playPauseButton('size-12')}
                                             </div>
                                         </div>
                                         <div className="flex flex-col gap-1.5 sm:flex-row">
