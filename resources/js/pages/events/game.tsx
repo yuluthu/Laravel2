@@ -12,6 +12,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
+import { GameAnnouncer, spokenNames } from '@/components/game-announcer';
 import {
     clockMs,
     maxClockMs,
@@ -38,6 +39,8 @@ type GameSide = {
     name: string;
     club_name: string | null;
     club_logo: string | null;
+    // What screen readers call the team; null falls back to its initials.
+    shorthand_name: string | null;
 };
 
 type Game = {
@@ -390,6 +393,12 @@ export default function EventGame({
         type: GameEvent['type'],
         card: 'yellow' | 'red' | 'blue' | null = null,
     ) {
+        // The buttons stay enabled while saving (only faded), so they keep screen reader
+        // focus: disabling a focused button drops focus and NVDA rereads the page.
+        if (saving !== null) {
+            return;
+        }
+
         if (
             (type === 'flag_catch' || type === 'timeout') &&
             confirming !== `${teamId}-${type}`
@@ -504,12 +513,19 @@ export default function EventGame({
     }
 
     async function removeGameEvent(gameEventId: number) {
-        await api(
-            `/api/events/${eventId}/games/${gameId}/events/${gameEventId}`,
-            { method: 'DELETE' },
-        );
-        // Removing an event can reopen the game or clear the target score.
-        await loadGame();
+        // Fades the scoring buttons and blocks a second press, like recording does.
+        setSaving(`remove-${gameEventId}`);
+
+        try {
+            await api(
+                `/api/events/${eventId}/games/${gameId}/events/${gameEventId}`,
+                { method: 'DELETE' },
+            );
+            // Removing an event can reopen the game or clear the target score.
+            await loadGame();
+        } finally {
+            setSaving(null);
+        }
     }
 
     const [date, time] = (game?.start_time ?? 'T').split('T');
@@ -671,23 +687,28 @@ export default function EventGame({
                 <button
                     type="button"
                     onClick={() => recordGameEvent(side.id, 'goal')}
-                    disabled={saving !== null}
+                    data-saving={saving !== null || undefined}
                     aria-label={`Goal for ${side.name}`}
                     title="Goal"
-                    className="grid size-10 place-items-center rounded-full text-[var(--tl-primary)] hover:bg-ink/10 disabled:opacity-50"
+                    className="grid size-10 place-items-center rounded-full text-[var(--tl-primary)] hover:bg-ink/10 data-saving:opacity-50"
                 >
                     <ChevronUp className="size-7" />
                 </button>
                 {score}
                 <button
                     type="button"
-                    onClick={() => lastGoal && removeGameEvent(lastGoal.id)}
+                    onClick={() =>
+                        saving === null &&
+                        lastGoal &&
+                        removeGameEvent(lastGoal.id)
+                    }
                     // Hidden but kept in place while there's no goal to take off, so the score doesn't move.
-                    disabled={saving !== null || lastGoal === null}
+                    disabled={lastGoal === null}
+                    data-saving={saving !== null || undefined}
                     aria-hidden={lastGoal === null}
                     aria-label={`Remove the last goal for ${side.name}`}
                     title="Remove the last goal"
-                    className={`grid size-10 place-items-center rounded-full text-[var(--tl-faded)] hover:bg-ink/10 disabled:opacity-50 ${lastGoal === null ? 'invisible' : ''}`}
+                    className={`grid size-10 place-items-center rounded-full text-[var(--tl-faded)] hover:bg-ink/10 data-saving:opacity-50 ${lastGoal === null ? 'invisible' : ''}`}
                 >
                     <ChevronDown className="size-7" />
                 </button>
@@ -892,6 +913,11 @@ export default function EventGame({
         !dismissed.includes(`timeout-${timeout.timeout.id}`);
     const dismiss = (key: string) =>
         setDismissed((current) => [...current, key]);
+    const [spokenA, spokenB] = game
+        ? spokenNames(game.team_a, game.team_b)
+        : ['', ''];
+    const spokenName = (teamId: number) =>
+        teamId === game?.team_a.id ? spokenA : spokenB;
 
     return (
         <>
@@ -901,6 +927,29 @@ export default function EventGame({
                 }
             />
             <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
+                <GameAnnouncer
+                    score={
+                        game && {
+                            teamA: spokenA,
+                            scoreA: teamScore(gameEvents, game.team_a.id),
+                            teamB: spokenB,
+                            scoreB: teamScore(gameEvents, game.team_b.id),
+                            finished: game.finished,
+                            flagCaughtBy:
+                                flagCatchTeamId === undefined
+                                    ? null
+                                    : spokenName(flagCatchTeamId),
+                        }
+                    }
+                    timeout={
+                        timeout && {
+                            team: spokenName(timeout.timeout.team_id),
+                            left: timeout.left,
+                        }
+                    }
+                    timekeeper={canEdit}
+                    releaseCall={due}
+                />
                 <AppHeader
                     focused={focus}
                     actions={
@@ -1205,11 +1254,9 @@ export default function EventGame({
                                     )}
                                 </form>
                             )}
+                            {/* Read out by GameAnnouncer, which also catches it before it's dismissed. */}
                             {prompt && (
-                                <div
-                                    role="alert"
-                                    className="mx-6 mt-6 flex items-center justify-between gap-3 rounded-2xl bg-[var(--tl-primary)] px-4 py-3 text-lg font-semibold text-[var(--tl-on-primary)]"
-                                >
+                                <div className="mx-6 mt-6 flex items-center justify-between gap-3 rounded-2xl bg-[var(--tl-primary)] px-4 py-3 text-lg font-semibold text-[var(--tl-on-primary)]">
                                     {prompt}
                                     <DismissButton
                                         onClick={() => dismiss(prompt)}
@@ -1228,10 +1275,7 @@ export default function EventGame({
                                         )}
                                     </p>
                                     {timeoutReminder && (
-                                        <div
-                                            role="alert"
-                                            className="mt-1 flex items-center justify-between gap-3 text-left font-semibold text-[var(--tl-primary)]"
-                                        >
+                                        <div className="mt-1 flex items-center justify-between gap-3 text-left font-semibold text-[var(--tl-primary)]">
                                             <span>
                                                 Tell the head referee:{' '}
                                                 {timeoutWarningSeconds} seconds
@@ -1496,17 +1540,23 @@ function TeamGameEventButtons({
                                         onClick={() =>
                                             onRecord(button.type, null)
                                         }
-                                        disabled={saving !== null}
-                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-3 py-2 text-sm font-semibold text-[var(--tl-on-primary)] disabled:opacity-50"
+                                        data-saving={
+                                            saving !== null || undefined
+                                        }
+                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-3 py-2 text-sm font-semibold text-[var(--tl-on-primary)] data-saving:opacity-50"
                                     >
                                         {saving === key && <Spinner />}
                                         Catch is good
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={onCancel}
-                                        disabled={saving !== null}
-                                        className="inline-flex min-h-10 items-center justify-center rounded-full border border-red-300/50 px-3 py-2 text-sm text-red-200 hover:bg-red-300/10 disabled:opacity-50"
+                                        onClick={() =>
+                                            saving === null && onCancel()
+                                        }
+                                        data-saving={
+                                            saving !== null || undefined
+                                        }
+                                        className="inline-flex min-h-10 items-center justify-center rounded-full border border-red-300/50 px-3 py-2 text-sm text-red-200 hover:bg-red-300/10 data-saving:opacity-50"
                                     >
                                         Catch is no good
                                     </button>
@@ -1521,8 +1571,8 @@ function TeamGameEventButtons({
                                 onClick={() =>
                                     onRecord(button.type, button.card)
                                 }
-                                disabled={saving !== null}
-                                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm disabled:opacity-50 ${
+                                data-saving={saving !== null || undefined}
+                                className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm data-saving:opacity-50 ${
                                     button.type === 'flag_catch'
                                         ? 'sm:col-span-2'
                                         : ''

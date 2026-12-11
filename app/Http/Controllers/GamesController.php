@@ -702,10 +702,12 @@ class GamesController extends Controller
                 'team_a.name as team_a_name',
                 'club_a.name as club_a_name',
                 'club_a.logo as club_a_logo',
+                'team_a.shorthand_name as team_a_shorthand',
                 'team_b.id as team_b_id',
                 'team_b.name as team_b_name',
                 'club_b.name as club_b_name',
                 'club_b.logo as club_b_logo',
+                'team_b.shorthand_name as team_b_shorthand',
             ])
             ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id');
     }
@@ -734,12 +736,14 @@ class GamesController extends Controller
                 'name' => $game->team_a_name,
                 'club_name' => $game->club_a_name,
                 'club_logo' => Logo::url($game->club_a_logo),
+                'shorthand_name' => $game->team_a_shorthand,
             ],
             'team_b' => [
                 'id' => (int) $game->team_b_id,
                 'name' => $game->team_b_name,
                 'club_name' => $game->club_b_name,
                 'club_logo' => Logo::url($game->club_b_logo),
+                'shorthand_name' => $game->team_b_shorthand,
             ],
         ];
     }
