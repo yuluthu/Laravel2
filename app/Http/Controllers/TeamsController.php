@@ -43,10 +43,11 @@ class TeamsController extends Controller
                 ])
                 ->values(),
             'teams' => $teams
-                ->get(['id', 'name', 'club_id'])
+                ->get(['id', 'name', 'shorthand_name', 'club_id'])
                 ->map(fn ($team) => [
                     'id' => (int) $team->id,
                     'name' => $team->name,
+                    'shorthand_name' => $team->shorthand_name,
                     'club_id' => (int) $team->club_id,
                 ])
                 ->values(),
@@ -57,6 +58,7 @@ class TeamsController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'between:5,255', 'unique:teams,name'],
+            'shorthand_name' => ['nullable', 'string', 'max:20'],
             'club_id' => ['required', 'integer', 'exists:clubs,id'],
         ]);
 
@@ -64,12 +66,14 @@ class TeamsController extends Controller
 
         $id = Team::create([
             'name' => $data['name'],
+            'shorthand_name' => $data['shorthand_name'] ?? null,
             'club_id' => $data['club_id'],
         ])->id;
 
         return response()->json([
             'id' => $id,
             'name' => $data['name'],
+            'shorthand_name' => $data['shorthand_name'] ?? null,
             'club_id' => (int) $data['club_id'],
         ], 201);
     }
@@ -87,6 +91,7 @@ class TeamsController extends Controller
                 'between:5,255',
                 Rule::unique('teams', 'name')->ignore($team),
             ],
+            'shorthand_name' => ['nullable', 'string', 'max:20'],
             'club_id' => ['required', 'integer', 'exists:clubs,id'],
         ]);
 
@@ -94,6 +99,8 @@ class TeamsController extends Controller
 
         Team::where('id', $team)->update([
             'name' => $data['name'],
+            // ConvertEmptyStringsToNull turns a cleared field into null.
+            'shorthand_name' => $data['shorthand_name'] ?? null,
             'club_id' => $data['club_id'],
         ]);
 

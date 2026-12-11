@@ -22,6 +22,8 @@ type Club = {
 type Team = {
     id: number;
     name: string;
+    // What screen readers call the team in games; null means its initials.
+    shorthand_name: string | null;
     club_id: number;
 };
 
@@ -108,6 +110,7 @@ function ClubTeamsEditor({
     const [teamErrors, setTeamErrors] = useState<Record<number, string>>({});
     const [draftOpen, setDraftOpen] = useState(false);
     const [draftName, setDraftName] = useState('');
+    const [draftShorthand, setDraftShorthand] = useState('');
     const [draftError, setDraftError] = useState<string>();
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -147,6 +150,7 @@ function ClubTeamsEditor({
         setTeamList(teams);
         setTeamErrors({});
         setDraftName('');
+        setDraftShorthand('');
         setDraftError(undefined);
         setEditing(true);
     }
@@ -158,6 +162,7 @@ function ClubTeamsEditor({
         setTeamErrors({});
         setDraftOpen(false);
         setDraftName('');
+        setDraftShorthand('');
         setDraftError(undefined);
         setEditing(false);
     }
@@ -184,7 +189,11 @@ function ClubTeamsEditor({
             for (const team of teamList) {
                 const original = teams.find((item) => item.id === team.id);
 
-                if (!original || original.name === team.name) {
+                if (
+                    !original ||
+                    (original.name === team.name &&
+                        original.shorthand_name === team.shorthand_name)
+                ) {
                     continue;
                 }
 
@@ -193,6 +202,7 @@ function ClubTeamsEditor({
                         method: 'PATCH',
                         body: {
                             name: team.name,
+                            shorthand_name: team.shorthand_name ?? '',
                             club_id: String(team.club_id),
                         },
                     });
@@ -202,6 +212,7 @@ function ClubTeamsEditor({
                     if (error instanceof ApiError) {
                         errors[team.id] =
                             error.errors.name ??
+                            error.errors.shorthand_name ??
                             'That team could not be saved.';
                     }
                 }
@@ -215,6 +226,7 @@ function ClubTeamsEditor({
                         method: 'POST',
                         body: {
                             name: draftName,
+                            shorthand_name: draftShorthand,
                             club_id: String(club.id),
                         },
                     });
@@ -225,6 +237,7 @@ function ClubTeamsEditor({
                     );
                     setDraftOpen(false);
                     setDraftName('');
+                    setDraftShorthand('');
                     setDraftError(undefined);
                 } catch (error) {
                     teamsSaved = false;
@@ -232,6 +245,7 @@ function ClubTeamsEditor({
                     if (error instanceof ApiError) {
                         setDraftError(
                             error.errors.name ??
+                                error.errors.shorthand_name ??
                                 error.errors.club_id ??
                                 'That team could not be saved.',
                         );
@@ -469,6 +483,7 @@ function ClubTeamsEditor({
                                             type="button"
                                             onClick={() => {
                                                 setDraftName('');
+                                                setDraftShorthand('');
                                                 setDraftError(undefined);
                                                 setDraftOpen(true);
                                             }}
@@ -484,65 +499,111 @@ function ClubTeamsEditor({
                                         No teams attached yet.
                                     </p>
                                 ) : editing ? (
-                                    <ul className="mt-4 divide-y divide-ink/10">
-                                        {teamList.map((team) => (
-                                            <TeamRow
-                                                key={team.id}
-                                                team={team}
-                                                error={teamErrors[team.id]}
-                                                onName={(name) => {
-                                                    setTeamErrors((current) => {
-                                                        const next = {
-                                                            ...current,
-                                                        };
-                                                        delete next[team.id];
+                                    <>
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            Shorthand name: what screen readers
+                                            call the team during games. Left
+                                            blank, they read the team's
+                                            initials.
+                                        </p>
+                                        {/* Headings over the columns; phones stack the boxes and rely on placeholders. */}
+                                        <div
+                                            aria-hidden="true"
+                                            className="mt-4 hidden gap-3 text-xs font-medium tracking-wide text-[var(--tl-faded)] uppercase md:grid md:grid-cols-[1fr_10rem_6rem]"
+                                        >
+                                            <span>Team name</span>
+                                            <span>Shorthand name</span>
+                                            <span />
+                                        </div>
+                                        <ul className="divide-y divide-ink/10">
+                                            {teamList.map((team) => (
+                                                <TeamRow
+                                                    key={team.id}
+                                                    team={team}
+                                                    error={teamErrors[team.id]}
+                                                    onChange={(changes) => {
+                                                        setTeamErrors(
+                                                            (current) => {
+                                                                const next = {
+                                                                    ...current,
+                                                                };
+                                                                delete next[
+                                                                    team.id
+                                                                ];
 
-                                                        return next;
-                                                    });
-                                                    setTeamList((current) =>
-                                                        current.map((item) =>
-                                                            item.id === team.id
-                                                                ? {
-                                                                      ...item,
-                                                                      name,
-                                                                  }
-                                                                : item,
-                                                        ),
-                                                    );
-                                                }}
-                                                onRemoved={() =>
-                                                    setTeamList((current) =>
-                                                        current.filter(
-                                                            (item) =>
-                                                                item.id !==
-                                                                team.id,
-                                                        ),
-                                                    )
-                                                }
-                                                onDeleteError={setDeleteError}
-                                            />
-                                        ))}
-                                        {draftOpen && (
-                                            <NewTeamRow
-                                                name={draftName}
-                                                error={draftError}
-                                                onName={(name) => {
-                                                    setDraftError(undefined);
-                                                    setDraftName(name);
-                                                }}
-                                                onDone={() => {
-                                                    setDraftOpen(false);
-                                                    setDraftName('');
-                                                    setDraftError(undefined);
-                                                }}
-                                            />
-                                        )}
-                                    </ul>
+                                                                return next;
+                                                            },
+                                                        );
+                                                        setTeamList((current) =>
+                                                            current.map(
+                                                                (item) =>
+                                                                    item.id ===
+                                                                    team.id
+                                                                        ? {
+                                                                              ...item,
+                                                                              ...changes,
+                                                                          }
+                                                                        : item,
+                                                            ),
+                                                        );
+                                                    }}
+                                                    onRemoved={() =>
+                                                        setTeamList((current) =>
+                                                            current.filter(
+                                                                (item) =>
+                                                                    item.id !==
+                                                                    team.id,
+                                                            ),
+                                                        )
+                                                    }
+                                                    onDeleteError={
+                                                        setDeleteError
+                                                    }
+                                                />
+                                            ))}
+                                            {draftOpen && (
+                                                <NewTeamRow
+                                                    name={draftName}
+                                                    shorthand={draftShorthand}
+                                                    error={draftError}
+                                                    onName={(name) => {
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                        setDraftName(name);
+                                                    }}
+                                                    onShorthand={(
+                                                        shorthand,
+                                                    ) => {
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                        setDraftShorthand(
+                                                            shorthand,
+                                                        );
+                                                    }}
+                                                    onDone={() => {
+                                                        setDraftOpen(false);
+                                                        setDraftName('');
+                                                        setDraftShorthand('');
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                    }}
+                                                />
+                                            )}
+                                        </ul>
+                                    </>
                                 ) : (
                                     <ul className="mt-4 divide-y divide-ink/10">
                                         {teamList.map((team) => (
                                             <li key={team.id} className="py-3">
                                                 {team.name}
+                                                {team.shorthand_name && (
+                                                    <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                                        ({team.shorthand_name})
+                                                    </span>
+                                                )}
                                             </li>
                                         ))}
                                     </ul>
@@ -765,13 +826,13 @@ function ClubMembers({
 function TeamRow({
     team,
     error,
-    onName,
+    onChange,
     onRemoved,
     onDeleteError,
 }: {
     team: Team;
     error?: string;
-    onName: (name: string) => void;
+    onChange: (changes: Partial<Pick<Team, 'name' | 'shorthand_name'>>) => void;
     onRemoved: () => void;
     onDeleteError: (message: string) => void;
 }) {
@@ -792,11 +853,13 @@ function TeamRow({
 
     return (
         <li>
-            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_10rem_6rem]">
                 <div>
                     <input
                         value={team.name}
-                        onChange={(event) => onName(event.target.value)}
+                        onChange={(event) =>
+                            onChange({ name: event.target.value })
+                        }
                         form="club-details"
                         aria-label={`Name for ${team.name}`}
                         className={`${fieldClass} w-full`}
@@ -806,6 +869,18 @@ function TeamRow({
                     />
                     <InputError message={error} className="mt-2" />
                 </div>
+                <input
+                    value={team.shorthand_name ?? ''}
+                    onChange={(event) =>
+                        onChange({ shorthand_name: event.target.value || null })
+                    }
+                    form="club-details"
+                    placeholder="Shorthand"
+                    aria-label={`Shorthand name for ${team.name}, read out by screen readers in games`}
+                    title="Read out by screen readers in games. Left blank, they read the team's initials."
+                    className={`${fieldClass} w-full`}
+                    maxLength={20}
+                />
                 <div className="flex gap-2">
                     {confirming ? (
                         <button
@@ -832,18 +907,22 @@ function TeamRow({
 
 function NewTeamRow({
     name,
+    shorthand,
     error,
     onName,
+    onShorthand,
     onDone,
 }: {
     name: string;
+    shorthand: string;
     error?: string;
     onName: (name: string) => void;
+    onShorthand: (shorthand: string) => void;
     onDone: () => void;
 }) {
     return (
         <li>
-            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_10rem_6rem]">
                 <div>
                     <input
                         value={name}
@@ -859,6 +938,16 @@ function NewTeamRow({
                     />
                     <InputError message={error} className="mt-2" />
                 </div>
+                <input
+                    value={shorthand}
+                    onChange={(event) => onShorthand(event.target.value)}
+                    form="club-details"
+                    placeholder="Shorthand"
+                    aria-label="Shorthand name, read out by screen readers in games"
+                    title="Read out by screen readers in games. Left blank, they read the team's initials."
+                    className={`${fieldClass} w-full`}
+                    maxLength={20}
+                />
                 <button
                     type="button"
                     onClick={onDone}

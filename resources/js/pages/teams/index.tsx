@@ -13,8 +13,12 @@ type Club = {
 type Team = {
     id: number;
     name: string;
+    shorthand_name: string | null;
     club_id: number;
 };
+
+const shorthandHint =
+    "Read out by screen readers in games. Left blank, they read the team's initials.";
 
 const fieldClass =
     'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
@@ -26,6 +30,7 @@ export default function TeamsIndex() {
     const [saving, setSaving] = useState(false);
     const add = useForm({
         name: '',
+        shorthand_name: '',
         club_id: '',
     });
 
@@ -53,7 +58,7 @@ export default function TeamsIndex() {
 
         try {
             await api('/api/teams', { method: 'POST', body: add.data });
-            add.reset('name');
+            add.reset('name', 'shorthand_name');
             loadTeams();
         } catch (error) {
             if (error instanceof ApiError) {
@@ -98,7 +103,7 @@ export default function TeamsIndex() {
                         className="mt-10 rounded-3xl border border-ink/10 bg-[var(--tl-highlight)] p-6"
                     >
                         <h2 className="text-lg font-semibold">Add a team</h2>
-                        <div className="mt-4 grid gap-3 md:grid-cols-[1fr_16rem_auto] md:items-start">
+                        <div className="mt-4 grid gap-3 md:grid-cols-[1fr_10rem_16rem_auto] md:items-start">
                             <div>
                                 <input
                                     value={add.data.name}
@@ -113,6 +118,26 @@ export default function TeamsIndex() {
                                 />
                                 <InputError
                                     message={add.errors.name}
+                                    className="mt-2"
+                                />
+                            </div>
+                            <div>
+                                <input
+                                    value={add.data.shorthand_name}
+                                    onChange={(event) =>
+                                        add.setData(
+                                            'shorthand_name',
+                                            event.target.value,
+                                        )
+                                    }
+                                    placeholder="Shorthand"
+                                    aria-label="Shorthand name, read out by screen readers in games"
+                                    title={shorthandHint}
+                                    className={`${fieldClass} w-full`}
+                                    maxLength={20}
+                                />
+                                <InputError
+                                    message={add.errors.shorthand_name}
                                     className="mt-2"
                                 />
                             </div>
@@ -200,6 +225,7 @@ function TeamRow({
 }) {
     const form = useForm({
         name: team.name,
+        shorthand_name: team.shorthand_name ?? '',
         club_id: String(team.club_id),
     });
     const [confirming, setConfirming] = useState(false);
@@ -240,7 +266,7 @@ function TeamRow({
         <li>
             <form
                 onSubmit={save}
-                className="grid gap-3 rounded-2xl bg-[var(--tl-bg)] p-4 md:grid-cols-[1fr_16rem_auto]"
+                className="grid gap-3 rounded-2xl bg-[var(--tl-bg)] p-4 md:grid-cols-[1fr_10rem_16rem_auto]"
             >
                 <div>
                     <input
@@ -254,6 +280,23 @@ function TeamRow({
                         maxLength={255}
                     />
                     <InputError message={form.errors.name} className="mt-2" />
+                </div>
+                <div>
+                    <input
+                        value={form.data.shorthand_name}
+                        onChange={(event) =>
+                            form.setData('shorthand_name', event.target.value)
+                        }
+                        placeholder="Shorthand"
+                        aria-label={`Shorthand name for ${team.name}, read out by screen readers in games`}
+                        title={shorthandHint}
+                        className={`${fieldClass} w-full`}
+                        maxLength={20}
+                    />
+                    <InputError
+                        message={form.errors.shorthand_name}
+                        className="mt-2"
+                    />
                 </div>
                 <div>
                     <select
