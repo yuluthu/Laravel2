@@ -1,16 +1,18 @@
 name: deploy
 
-# Every push to main: run the tests and lint, then build the app and copy it to
-# the Linux server over SSH as a new release. Server setup: deploy/README.md.
+# Every push to main (production) or dev (development): run the tests and lint,
+# then build the app and copy it to the Linux server over SSH as a new release.
+# Each branch deploys with its GitHub environment's settings. Server setup: deploy/README.md.
 
 on:
   push:
     branches:
       - main
+      - dev
 
-# One deploy at a time; a newer push waits rather than cancelling one mid-upload.
+# One deploy at a time per branch; a newer push waits rather than cancelling one mid-upload.
 concurrency:
-  group: deploy
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -26,7 +28,17 @@ jobs:
   deploy:
     needs: [tests, lint]
     runs-on: ubuntu-latest
+    # Variables and secrets set on the environment override the repository-wide ones.
+    environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
     steps:
+      # Unset development variables fall back to the repository's production ones,
+      # which would deploy dev over the live site.
+      - name: Check the development environment is set up
+        if: github.ref_name != 'main' && vars.DEPLOY_ENVIRONMENT != 'development'
+        run: |
+          echo "Set DEPLOY_ENVIRONMENT=development and the other DEPLOY_* variables on the development environment first (see deploy/README.md)." >&2
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@v6
 

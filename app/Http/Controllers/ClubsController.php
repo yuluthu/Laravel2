@@ -204,10 +204,11 @@ class ClubsController extends Controller
 
         $teams = Team::where('club_id', $club)
             ->orderBy('name')
-            ->get(['id', 'name', 'club_id'])
+            ->get(['id', 'name', 'shorthand_name', 'club_id'])
             ->map(fn ($team) => [
                 'id' => (int) $team->id,
                 'name' => $team->name,
+                'shorthand_name' => $team->shorthand_name,
                 'club_id' => (int) $team->club_id,
             ])
             ->values();

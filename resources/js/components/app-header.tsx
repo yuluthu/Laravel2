@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Trophy } from 'lucide-react';
 import { useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { ReactNode } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { dashboard, home, login, logout, register } from '@/routes';
 import { index as clubs } from '@/routes/clubs';
@@ -11,16 +11,17 @@ import type { BreadcrumbItem } from '@/types';
 
 type Props = {
     breadcrumbs?: BreadcrumbItem[];
+    /** A page's own controls, shown beside the menu button on phones. */
+    actions?: ReactNode;
+    /** Phones: a page's focus mode leaves only its actions in the header. */
+    focused?: boolean;
 };
 
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-primary': '#c8a2c8',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-} as CSSProperties;
-
-export function AppHeader({ breadcrumbs = [] }: Props) {
+export function AppHeader({
+    breadcrumbs = [],
+    actions,
+    focused = false,
+}: Props) {
     const { auth, canRegister = true } = usePage<{
         canRegister?: boolean;
     }>().props;
@@ -29,17 +30,34 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
 
     return (
         <>
-            <header
-                className="sticky top-0 z-20 border-b border-white/10 bg-[color-mix(in_srgb,var(--tl-bg)_90%,transparent)] text-[var(--tl-text)] backdrop-blur"
-                style={themeStyle}
+            <a
+                href="#main"
+                // Every page has one <main>; this saves giving each an id.
+                onClick={(event) => {
+                    const main = document.querySelector('main');
+
+                    if (main) {
+                        event.preventDefault();
+                        main.tabIndex = -1;
+                        main.focus();
+                    }
+                }}
+                className="sr-only z-30 rounded-full bg-[var(--tl-primary)] px-4 py-2 text-sm font-semibold text-[var(--tl-on-primary)] focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
             >
-                <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
-                    <div className="flex items-center gap-6">
+                Skip to content
+            </a>
+            <header className="sticky top-0 z-20 border-b border-ink/10 bg-[color-mix(in_srgb,var(--tl-bg)_90%,transparent)] text-[var(--tl-text)] backdrop-blur">
+                <div
+                    className={`mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 ${focused ? 'max-md:py-1' : ''}`}
+                >
+                    <div
+                        className={`flex items-center gap-6 ${focused ? 'max-md:hidden' : ''}`}
+                    >
                         <Link
                             href={home()}
                             className="flex items-center gap-2 font-semibold tracking-tight"
                         >
-                            <span className="grid size-8 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-text)]">
+                            <span className="grid size-8 place-items-center rounded-full bg-[var(--tl-primary)] text-[var(--tl-on-primary)]">
                                 <Trophy className="size-4" />
                             </span>
                             {import.meta.env.VITE_APP_NAME}
@@ -51,31 +69,34 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                             />
                         </nav>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="ml-auto flex items-center gap-3">
                         <nav className="hidden items-center gap-3 text-sm md:flex">
                             <AccountLinks
                                 signedIn={signedIn}
                                 canRegister={canRegister}
                             />
                         </nav>
-                        <button
-                            type="button"
-                            className="rounded-md border border-white/15 px-3 py-1.5 text-sm md:hidden"
-                            aria-expanded={open}
-                            onClick={() => setOpen((value) => !value)}
-                        >
-                            Menu
-                        </button>
+                        {actions && <div className="md:hidden">{actions}</div>}
+                        {!focused && (
+                            <button
+                                type="button"
+                                className="rounded-md border border-ink/15 px-3 py-1.5 text-sm md:hidden"
+                                aria-expanded={open}
+                                onClick={() => setOpen((value) => !value)}
+                            >
+                                Menu
+                            </button>
+                        )}
                     </div>
                 </div>
-                {open && (
-                    <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-4 text-sm md:hidden">
+                {open && !focused && (
+                    <div className="flex flex-col gap-3 border-t border-ink/10 px-5 py-4 text-sm md:hidden">
                         <SiteLinks
                             signedIn={signedIn}
                             siteAdmin={Boolean(auth.user?.is_admin)}
                             onNavigate={() => setOpen(false)}
                         />
-                        <div className="border-t border-white/10" />
+                        <div className="border-t border-ink/10" />
                         <AccountLinks
                             signedIn={signedIn}
                             canRegister={canRegister}
@@ -85,10 +106,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                 )}
             </header>
             {breadcrumbs.length > 1 && (
-                <div
-                    className="border-b border-white/10 text-[var(--tl-faded)]"
-                    style={themeStyle}
-                >
+                <div className="border-b border-ink/10 text-[var(--tl-faded)]">
                     <div className="mx-auto flex h-12 w-full items-center px-5 md:max-w-6xl">
                         <Breadcrumbs breadcrumbs={breadcrumbs} />
                     </div>
@@ -112,7 +130,7 @@ function SiteLinks({
             {signedIn && (
                 <Link
                     href={dashboard()}
-                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-ink"
                     onClick={onNavigate}
                 >
                     Dashboard
@@ -120,14 +138,14 @@ function SiteLinks({
             )}
             <Link
                 href={clubs()}
-                className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                className="px-3 py-2 text-[var(--tl-faded)] hover:text-ink"
                 onClick={onNavigate}
             >
                 Clubs
             </Link>
             <Link
                 href={events()}
-                className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                className="px-3 py-2 text-[var(--tl-faded)] hover:text-ink"
                 onClick={onNavigate}
             >
                 Events
@@ -135,7 +153,7 @@ function SiteLinks({
             {signedIn && siteAdmin && (
                 <Link
                     href="/admin"
-                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-ink"
                     onClick={onNavigate}
                 >
                     Admin
@@ -159,7 +177,7 @@ function AccountLinks({
             <>
                 <Link
                     href={edit()}
-                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-white"
+                    className="px-3 py-2 text-[var(--tl-faded)] hover:text-ink"
                     onClick={onNavigate}
                 >
                     Settings
@@ -167,7 +185,7 @@ function AccountLinks({
                 <Link
                     href={logout()}
                     as="button"
-                    className="rounded-full bg-[var(--tl-primary)] px-4 py-2 text-left font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4]"
+                    className="rounded-full bg-[var(--tl-primary)] px-4 py-2 text-left font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)]"
                     onClick={onNavigate}
                 >
                     Log out
@@ -181,7 +199,7 @@ function AccountLinks({
             {canRegister && (
                 <Link
                     href={register()}
-                    className="px-3 py-2 text-[var(--tl-text)] hover:text-white"
+                    className="px-3 py-2 text-[var(--tl-text)] hover:text-ink"
                     onClick={onNavigate}
                 >
                     Register
@@ -189,7 +207,7 @@ function AccountLinks({
             )}
             <Link
                 href={login()}
-                className="rounded-full bg-[var(--tl-primary)] px-4 py-2 font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4]"
+                className="rounded-full bg-[var(--tl-primary)] px-4 py-2 font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)]"
                 onClick={onNavigate}
             >
                 Login

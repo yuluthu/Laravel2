@@ -1,17 +1,6 @@
 import { Head, usePage } from '@inertiajs/react';
-import type { CSSProperties } from 'react';
 import { AppHeader } from '@/components/app-header';
 import Board from '@/components/board';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 export default function Dashboard() {
     const { auth } = usePage().props;
@@ -20,10 +9,7 @@ export default function Dashboard() {
     return (
         <>
             <Head title="Dashboard" />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
 
                 <main className="mx-auto max-w-6xl px-5 py-12">

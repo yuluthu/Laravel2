@@ -42,6 +42,7 @@ class BoardController extends Controller
      *         team_b_score: int,
      *         flag_catch_team_id: int|null,
      *         when: string,
+     *         pitch: int,
      *         live: bool,
      *         clock: array{elapsed: int, running: bool}|null,
      *         role: string|null
@@ -111,7 +112,8 @@ class BoardController extends Controller
                         'team_a_score' => $goals[(int) $game->id][(int) $game->team_a_id] ?? 0,
                         'team_b_score' => $goals[(int) $game->id][(int) $game->team_b_id] ?? 0,
                         'flag_catch_team_id' => $game->flag_catch_team_id === null ? null : (int) $game->flag_catch_team_id,
-                        'when' => $kickoff->format('D · H:i'),
+                        'when' => $kickoff->format('D j M · H:i'),
+                        'pitch' => (int) $game->pitch,
                         'live' => $kickoff->lessThanOrEqualTo(now()),
                         'clock' => $game->started_at === null ? null : GameClock::payload($game),
                         'role' => $roles[(int) $game->id] ?? null,

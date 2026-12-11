@@ -23,6 +23,7 @@ export type BoardFixture = {
     team_b_score: number;
     flag_catch_team_id: number | null;
     when: string;
+    pitch: number;
     live: boolean;
     // Null until the game clock has been started.
     clock: GameClockState | null;
@@ -71,11 +72,14 @@ export default function Board({
         const score = live && live.since > loadedAt ? live : fixture;
         const teamA = teamFor(teams, fixture.team_a_id);
         const teamB = teamFor(teams, fixture.team_b_id);
+        const clockColour = shown.clock.running
+            ? 'text-[var(--tl-primary)]'
+            : 'text-[var(--tl-faded)]';
 
         return (
             <li
                 key={fixture.game_id}
-                className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-[var(--tl-bg)] px-4 py-3 hover:bg-white/5"
+                className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-[var(--tl-bg)] px-4 py-3 hover:bg-ink/5"
             >
                 {/* Stretched over the whole tile so any part of it opens the game. */}
                 <Link
@@ -117,11 +121,19 @@ export default function Board({
                         <GameClock
                             clock={shown.clock}
                             since={shown.since}
-                            className={`text-2xl font-semibold tracking-tight ${shown.clock.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                            className={`hidden text-2xl font-semibold tracking-tight @md:inline ${clockColour}`}
                         />
                     )}
                 </div>
                 <div className="text-right">
+                    {/* Narrow tiles: the clock sits above the score, clear of the logos. */}
+                    {shown.started && (
+                        <GameClock
+                            clock={shown.clock}
+                            since={shown.since}
+                            className={`block text-sm font-semibold @md:hidden ${clockColour}`}
+                        />
+                    )}
                     <Score fixture={fixture} score={score} />
                     <p
                         className={
@@ -132,6 +144,9 @@ export default function Board({
                     >
                         {fixture.when}
                     </p>
+                    <p className="text-xs text-[var(--tl-dark)]">
+                        Pitch {fixture.pitch}
+                    </p>
                 </div>
             </li>
         );
@@ -139,7 +154,7 @@ export default function Board({
 
     return (
         <div className={className}>
-            <section className="rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-5 shadow-[0_30px_80px_-40px_rgba(200,162,200,0.45)]">
+            <section className="rounded-3xl border border-ink/10 bg-[var(--tl-highlight)] p-5 shadow-[0_30px_80px_-40px_rgba(200,162,200,0.45)]">
                 <div className="mb-4 flex items-center justify-between gap-3">
                     <h2 className="text-lg font-semibold">Upcoming games</h2>
                     <span className="rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]">
@@ -151,11 +166,11 @@ export default function Board({
                         <div key={event.id}>
                             <Link
                                 href={`/events/${event.id}`}
-                                className="mb-2 block text-xs font-medium tracking-wide text-[var(--tl-text)] uppercase hover:text-white"
+                                className="mb-2 block text-xs font-medium tracking-wide text-[var(--tl-text)] uppercase hover:text-ink"
                             >
                                 {event.name}
                             </Link>
-                            <ul className="space-y-2">
+                            <ul className="@container space-y-2">
                                 {fixtures
                                     .filter(
                                         (fixture) =>
@@ -269,7 +284,7 @@ function TeamMark({ team }: { team: BoardTeam }) {
         <div
             title={team.name}
             aria-label={team.name}
-            className="grid size-12 place-items-center rounded-xl bg-white/10 text-lg font-semibold"
+            className="grid size-12 place-items-center rounded-xl bg-ink/10 text-lg font-semibold"
         >
             {team.name.slice(0, 1)}
         </div>

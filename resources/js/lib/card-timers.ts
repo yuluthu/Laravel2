@@ -84,3 +84,34 @@ export function cancelledCards(
 
     return cancelled;
 }
+
+/** A timeout runs for this long in real time: the game clock is paused through it. */
+export const timeoutSeconds = 60;
+
+/** From this many seconds left, the timekeeper is told to warn the head referee. */
+export const timeoutWarningSeconds = 10;
+
+/**
+ * The timeout still running at nowMs and its whole seconds left, or null.
+ * shortcut: counts from the server's recorded_at, so a device clock that is
+ * off shifts the timer by as much; time it from the local press if that bites.
+ */
+export function runningTimeout<
+    T extends { type: string; recorded_at: string | null },
+>(events: T[], nowMs: number): { timeout: T; left: number } | null {
+    for (const event of events) {
+        if (event.type !== 'timeout' || event.recorded_at === null) {
+            continue;
+        }
+
+        const left = Math.ceil(
+            timeoutSeconds - (nowMs - Date.parse(event.recorded_at)) / 1000,
+        );
+
+        if (left > 0 && left <= timeoutSeconds) {
+            return { timeout: event, left };
+        }
+    }
+
+    return null;
+}

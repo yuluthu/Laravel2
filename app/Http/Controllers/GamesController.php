@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class GamesController extends Controller
@@ -34,14 +35,16 @@ class GamesController extends Controller
             throw new NotFoundHttpException;
         }
 
-        $name = Event::where('id', $event)->value('name');
+        $eventRecord = Event::where('id', $event)->first(['name', 'timeouts']);
         $user = $request->user();
         $canEdit = $this->canTimekeep($user, $event, $game);
 
         return response()->json([
             'event' => [
                 'id' => $event,
-                'name' => $name,
+                'name' => $eventRecord->name,
+                // Timeouts each team gets per game.
+                'timeouts' => (int) $eventRecord->timeouts,
             ],
             'game' => $this->gamePayload($record),
             'targetScore' => $this->gameOutcome($game)['target'],
@@ -154,7 +157,7 @@ class GamesController extends Controller
             ], 422);
         }
 
-        $id = DB::transaction(function () use ($game, $data, $entry, $record) {
+        $id = DB::transaction(function () use ($event, $game, $data, $entry, $record) {
             // Locking the game row makes a second scorer's request wait here, so both checks see the first one's event.
             if (Game::whereKey($game)->lockForUpdate()->value('finished_at') !== null) {
                 return 'That game has finished.';
@@ -162,6 +165,16 @@ class GamesController extends Controller
 
             if ($data['type'] === 'flag_catch' && $this->activeFlagCatch($game) !== null) {
                 return 'The flag has already been caught.';
+            }
+
+            $timeoutsUsed = GameEvent::where('game_id', $game)
+                ->where('team_id', (int) $data['team_id'])
+                ->where('type_id', GameEvent::TIMEOUT)
+                ->where('reverted', 0)
+                ->count();
+
+            if ($data['type'] === 'timeout' && $timeoutsUsed >= (int) Event::where('id', $event)->value('timeouts')) {
+                return 'That team has no timeouts left.';
             }
 
             $id = GameEvent::create([
@@ -391,9 +404,7 @@ class GamesController extends Controller
 
         $id = Game::create([
             'event_id' => (string) $event,
-            'team_a_id' => $data['team_a_id'],
-            'team_b_id' => $data['team_b_id'],
-            'start_time' => $data['start_time'],
+            ...$data,
         ])->id;
 
         return response()->json($this->findGame($id), 201);
@@ -414,13 +425,7 @@ class GamesController extends Controller
             ], 422);
         }
 
-        $data = $this->validatedGame($request, $event);
-
-        Game::where('id', $game)->update([
-            'team_a_id' => $data['team_a_id'],
-            'team_b_id' => $data['team_b_id'],
-            'start_time' => $data['start_time'],
-        ]);
+        Game::where('id', $game)->update($this->validatedGame($request, $event, $game));
 
         return response()->json($this->findGame($game));
     }
@@ -487,21 +492,43 @@ class GamesController extends Controller
     }
 
     /**
-     * @return array{team_a_id: int, team_b_id: int, start_time: string}
+     * @param  int|null  $game  the game being edited, so it doesn't clash with itself
+     * @return array{team_a_id: int, team_b_id: int, start_time: string, pitch: int}
      */
-    private function validatedGame(Request $request, int $event): array
+    private function validatedGame(Request $request, int $event, ?int $game = null): array
     {
         $signedUp = Rule::exists('event_teams', 'team_id')->where('event_id', $event);
         $data = $request->validate([
             'team_a_id' => ['required', 'integer', 'different:team_b_id', $signedUp],
             'team_b_id' => ['required', 'integer', 'different:team_a_id', $signedUp],
             'start_time' => ['required', 'date'],
+            'pitch' => ['required', 'integer', 'min:1', 'max:'.(int) Event::where('id', $event)->value('pitches')],
+        ], [
+            'pitch.max' => 'This event only has :max pitches.',
         ]);
+
+        $start = Carbon::parse($data['start_time']);
+        $taken = Game::join('teams as team_a', 'team_a.id', '=', 'games.team_a_id')
+            ->join('teams as team_b', 'team_b.id', '=', 'games.team_b_id')
+            ->where('games.event_id', (string) $event)
+            ->where('games.pitch', (int) $data['pitch'])
+            ->when($game !== null, fn ($query) => $query->where('games.id', '!=', $game))
+            // Strictly inside the window, so games exactly CLASH_MINUTES apart can follow on.
+            ->where('games.start_time', '>', $start->copy()->subMinutes(Game::CLASH_MINUTES))
+            ->where('games.start_time', '<', $start->copy()->addMinutes(Game::CLASH_MINUTES))
+            ->first(['games.start_time', 'team_a.name as team_a_name', 'team_b.name as team_b_name']);
+
+        if ($taken !== null) {
+            throw ValidationException::withMessages([
+                'pitch' => ["Pitch {$data['pitch']} already has {$taken->team_a_name} v {$taken->team_b_name} at ".Carbon::parse($taken->start_time)->format('H:i').'.'],
+            ]);
+        }
 
         return [
             'team_a_id' => (int) $data['team_a_id'],
             'team_b_id' => (int) $data['team_b_id'],
-            'start_time' => Carbon::parse($data['start_time'])->format('Y-m-d H:i:s'),
+            'start_time' => $start->format('Y-m-d H:i:s'),
+            'pitch' => (int) $data['pitch'],
         ];
     }
 
@@ -663,6 +690,7 @@ class GamesController extends Controller
             ->select([
                 'games.id',
                 'games.start_time',
+                'games.pitch',
                 'games.started_at',
                 'games.clock_elapsed',
                 'games.clock_run_ms',
@@ -674,10 +702,12 @@ class GamesController extends Controller
                 'team_a.name as team_a_name',
                 'club_a.name as club_a_name',
                 'club_a.logo as club_a_logo',
+                'team_a.shorthand_name as team_a_shorthand',
                 'team_b.id as team_b_id',
                 'team_b.name as team_b_name',
                 'club_b.name as club_b_name',
                 'club_b.logo as club_b_logo',
+                'team_b.shorthand_name as team_b_shorthand',
             ])
             ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id');
     }
@@ -694,6 +724,7 @@ class GamesController extends Controller
             ...($withCode ? ['timekeeper_code' => $game->timekeeper_code] : []),
             'id' => (int) $game->id,
             'start_time' => $start->format('Y-m-d\TH:i'),
+            'pitch' => (int) $game->pitch,
             'started' => $game->started_at !== null,
             'clock' => GameClock::payload($game),
             'finished' => $game->finished_at !== null,
@@ -705,12 +736,14 @@ class GamesController extends Controller
                 'name' => $game->team_a_name,
                 'club_name' => $game->club_a_name,
                 'club_logo' => Logo::url($game->club_a_logo),
+                'shorthand_name' => $game->team_a_shorthand,
             ],
             'team_b' => [
                 'id' => (int) $game->team_b_id,
                 'name' => $game->team_b_name,
                 'club_name' => $game->club_b_name,
                 'club_logo' => Logo::url($game->club_b_logo),
+                'shorthand_name' => $game->team_b_shorthand,
             ],
         ];
     }

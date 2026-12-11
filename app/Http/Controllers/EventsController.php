@@ -46,7 +46,7 @@ class EventsController extends Controller
     public function show(Request $request, int $event, GamesController $games): JsonResponse
     {
         $record = Event::where('id', $event)
-            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end']);
+            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches', 'timeouts']);
 
         if ($record === null) {
             throw new NotFoundHttpException;
@@ -104,6 +104,8 @@ class EventsController extends Controller
                 'event_type' => (int) $record->event_type,
                 'date_start' => substr((string) $record->date_start, 0, 10),
                 'date_end' => substr((string) $record->date_end, 0, 10),
+                'pitches' => (int) $record->pitches,
+                'timeouts' => (int) $record->timeouts,
             ],
             'teams' => $teams,
             'canEdit' => $canEdit,
@@ -171,6 +173,7 @@ class EventsController extends Controller
             ->whereIn('game_events.type_id', [GameEvent::GOAL, GameEvent::YELLOW_CARD, GameEvent::RED_CARD, GameEvent::BLUE_CARD])
             ->get([
                 'game_events.player_id',
+                'game_events.team_id',
                 'game_events.type_id',
             ]);
 
@@ -188,6 +191,8 @@ class EventsController extends Controller
             if (! isset($players[$playerId])) {
                 $players[$playerId] = [
                     'id' => $playerId,
+                    // The team they played for here; its initial stands in for a missing club logo.
+                    'team_name' => $totals[(int) $gameEvent->team_id]['name'] ?? null,
                     'goals' => 0,
                     'yellow_cards' => 0,
                     'red_cards' => 0,
@@ -221,6 +226,7 @@ class EventsController extends Controller
                 return [
                     'id' => $player['id'],
                     'name' => $person->name ?? 'Unknown player',
+                    'team_name' => $player['team_name'],
                     'club_logo' => Logo::url($person?->logo),
                     'goals' => $player['goals'],
                     'yellow_cards' => $player['yellow_cards'],
@@ -438,6 +444,9 @@ class EventsController extends Controller
 
         abort_unless($request->user()?->canManageEvents($event), 403);
 
+        // Fewer pitches than a game is already on would strand that game.
+        $inUse = (int) Game::where('event_id', (string) $event)->max('pitch');
+
         $data = $request->validate([
             'name' => [
                 'required',
@@ -448,7 +457,11 @@ class EventsController extends Controller
             'event_type' => ['required', 'integer', Rule::in([1, 2, 3])],
             'date_start' => ['required', 'date'],
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
+            'pitches' => ['required', 'integer', 'min:'.max(1, $inUse), 'max:50'],
+            'timeouts' => ['required', 'integer', 'min:0', 'max:99'],
             'logo' => Logo::rules(),
+        ], [
+            'pitches.min' => $inUse > 1 ? "A game is on pitch {$inUse}, so there must be at least {$inUse} pitches." : 'There must be at least 1 pitch.',
         ]);
 
         Event::where('id', $event)->update([
@@ -457,6 +470,8 @@ class EventsController extends Controller
             'event_type' => (int) $data['event_type'],
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
+            'pitches' => (int) $data['pitches'],
+            'timeouts' => (int) $data['timeouts'],
         ]);
 
         return response()->json(null, 204);

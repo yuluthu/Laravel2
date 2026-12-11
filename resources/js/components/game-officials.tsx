@@ -114,7 +114,7 @@ export function GameOfficials({
     }
 
     return (
-        <section className="mt-6 rounded-3xl border border-white/10 bg-[var(--tl-secondary)] p-5">
+        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 Officials
             </h2>
@@ -135,7 +135,7 @@ export function GameOfficials({
                     return (
                         <section
                             key={position.id}
-                            className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5"
+                            className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5"
                         >
                             <h3 className="font-semibold">
                                 {position.label}
@@ -145,7 +145,7 @@ export function GameOfficials({
                                     </span>
                                 )}
                             </h3>
-                            <ul className="mt-3 divide-y divide-white/10">
+                            <ul className="mt-3 divide-y divide-ink/10">
                                 {slots.map((slot) => {
                                     const official = filled.find(
                                         (person) => person.slot === slot,
@@ -195,7 +195,7 @@ export function GameOfficials({
                                                         )
                                                     }
                                                     aria-label={`Remove ${official.name} as ${position.label.toLowerCase()}`}
-                                                    className="h-9 shrink-0 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white disabled:opacity-50"
+                                                    className="h-9 shrink-0 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink disabled:opacity-50"
                                                 >
                                                     Remove
                                                 </button>

@@ -1,21 +1,11 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
 import { clubTypeLabel, clubTypeOptions } from '@/lib/club-types';
 import { teams as clubTeams } from '@/routes/clubs';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 type Club = {
     id: number;
@@ -28,10 +18,10 @@ type Club = {
 };
 
 const fieldClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 const fileClass =
-    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-text)]';
+    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-on-primary)]';
 
 export default function ClubsIndex() {
     const siteAdmin = Boolean(usePage().props.auth.user?.is_admin);
@@ -110,10 +100,7 @@ export default function ClubsIndex() {
     return (
         <>
             <Head title="Clubs" />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <h1 className="mt-2 text-4xl font-semibold tracking-tight">
@@ -123,7 +110,7 @@ export default function ClubsIndex() {
                     {siteAdmin && (
                         <form
                             onSubmit={createClub}
-                            className="mt-10 rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6"
+                            className="mt-10 rounded-3xl border border-ink/10 bg-[var(--tl-highlight)] p-6"
                         >
                             <h2 className="text-lg font-semibold">
                                 Add a club
@@ -223,7 +210,7 @@ export default function ClubsIndex() {
                                 <button
                                     type="submit"
                                     disabled={saving}
-                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                 >
                                     Add club
                                 </button>
@@ -287,7 +274,7 @@ export default function ClubsIndex() {
                             <li key={club.id}>
                                 <Link
                                     href={clubTeams(club.id)}
-                                    className="block rounded-3xl border border-white/10 bg-[var(--tl-highlight)] p-6 hover:border-[var(--tl-primary)]"
+                                    className="block rounded-3xl border border-ink/10 bg-[var(--tl-highlight)] p-6 hover:border-[var(--tl-primary)]"
                                 >
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="flex items-center gap-3">
@@ -306,7 +293,7 @@ export default function ClubsIndex() {
                                             className={
                                                 club.active
                                                     ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
-                                                    : 'rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
+                                                    : 'rounded-full bg-ink/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
                                             }
                                         >
                                             {club.active

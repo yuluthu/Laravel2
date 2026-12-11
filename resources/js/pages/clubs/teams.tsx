@@ -1,23 +1,13 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import InputError from '@/components/input-error';
 import { Spinner } from '@/components/ui/spinner';
 import { clubTypeLabel, clubTypeOptions } from '@/lib/club-types';
 import { index as clubs } from '@/routes/clubs';
-
-const themeStyle = {
-    '--tl-bg': '#120b12',
-    '--tl-dark': '#8f988c',
-    '--tl-primary': '#c8a2c8',
-    '--tl-secondary': '#372137',
-    '--tl-text': '#f4f1ea',
-    '--tl-faded': '#c5ccc0',
-    '--tl-highlight': '#5c375c',
-} as CSSProperties;
 
 type Club = {
     id: number;
@@ -32,6 +22,8 @@ type Club = {
 type Team = {
     id: number;
     name: string;
+    // What screen readers call the team in games; null means its initials.
+    shorthand_name: string | null;
     club_id: number;
 };
 
@@ -42,10 +34,10 @@ type Person = {
 };
 
 const fieldClass =
-    'h-10 rounded-xl border border-white/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
+    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 const fileClass =
-    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-text)]';
+    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-on-primary)]';
 
 type ClubPayload = {
     club: Club;
@@ -72,10 +64,7 @@ export default function ClubTeams({ clubId }: { clubId: number }) {
         return (
             <>
                 <Head title="Club" />
-                <div
-                    className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                    style={themeStyle}
-                >
+                <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                     <AppHeader />
                 </div>
             </>
@@ -121,6 +110,7 @@ function ClubTeamsEditor({
     const [teamErrors, setTeamErrors] = useState<Record<number, string>>({});
     const [draftOpen, setDraftOpen] = useState(false);
     const [draftName, setDraftName] = useState('');
+    const [draftShorthand, setDraftShorthand] = useState('');
     const [draftError, setDraftError] = useState<string>();
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -160,6 +150,7 @@ function ClubTeamsEditor({
         setTeamList(teams);
         setTeamErrors({});
         setDraftName('');
+        setDraftShorthand('');
         setDraftError(undefined);
         setEditing(true);
     }
@@ -171,6 +162,7 @@ function ClubTeamsEditor({
         setTeamErrors({});
         setDraftOpen(false);
         setDraftName('');
+        setDraftShorthand('');
         setDraftError(undefined);
         setEditing(false);
     }
@@ -197,7 +189,11 @@ function ClubTeamsEditor({
             for (const team of teamList) {
                 const original = teams.find((item) => item.id === team.id);
 
-                if (!original || original.name === team.name) {
+                if (
+                    !original ||
+                    (original.name === team.name &&
+                        original.shorthand_name === team.shorthand_name)
+                ) {
                     continue;
                 }
 
@@ -206,6 +202,7 @@ function ClubTeamsEditor({
                         method: 'PATCH',
                         body: {
                             name: team.name,
+                            shorthand_name: team.shorthand_name ?? '',
                             club_id: String(team.club_id),
                         },
                     });
@@ -215,6 +212,7 @@ function ClubTeamsEditor({
                     if (error instanceof ApiError) {
                         errors[team.id] =
                             error.errors.name ??
+                            error.errors.shorthand_name ??
                             'That team could not be saved.';
                     }
                 }
@@ -228,6 +226,7 @@ function ClubTeamsEditor({
                         method: 'POST',
                         body: {
                             name: draftName,
+                            shorthand_name: draftShorthand,
                             club_id: String(club.id),
                         },
                     });
@@ -238,6 +237,7 @@ function ClubTeamsEditor({
                     );
                     setDraftOpen(false);
                     setDraftName('');
+                    setDraftShorthand('');
                     setDraftError(undefined);
                 } catch (error) {
                     teamsSaved = false;
@@ -245,6 +245,7 @@ function ClubTeamsEditor({
                     if (error instanceof ApiError) {
                         setDraftError(
                             error.errors.name ??
+                                error.errors.shorthand_name ??
                                 error.errors.club_id ??
                                 'That team could not be saved.',
                         );
@@ -278,15 +279,12 @@ function ClubTeamsEditor({
     return (
         <>
             <Head title={`${club.name} teams`} />
-            <div
-                className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]"
-                style={themeStyle}
-            >
+            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
                 <AppHeader />
                 <main className="mx-auto max-w-6xl px-5 py-12">
                     <Link
                         href={clubs()}
-                        className="text-sm text-[var(--tl-primary)] hover:text-white"
+                        className="text-sm text-[var(--tl-primary)] hover:text-ink"
                     >
                         ← All clubs
                     </Link>
@@ -299,7 +297,7 @@ function ClubTeamsEditor({
                         </p>
                     )}
 
-                    <section className="mt-10 overflow-hidden rounded-3xl border border-white/10 bg-[var(--tl-secondary)]">
+                    <section className="mt-10 overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)]">
                         <div className="flex items-center justify-between gap-3 px-6 pt-6">
                             <h2 className="text-lg font-semibold">
                                 Club details
@@ -308,7 +306,7 @@ function ClubTeamsEditor({
                                 <button
                                     type="button"
                                     onClick={startEdit}
-                                    className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                    className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
                                 >
                                     Edit
                                 </button>
@@ -475,7 +473,7 @@ function ClubTeamsEditor({
                         )}
 
                         <div className="mt-8 grid gap-4 px-6 pb-6">
-                            <section className="rounded-2xl border border-white/10 bg-[var(--tl-bg)] p-5">
+                            <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
                                 <div className="flex items-center justify-between gap-3">
                                     <h3 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                         Teams
@@ -485,11 +483,12 @@ function ClubTeamsEditor({
                                             type="button"
                                             onClick={() => {
                                                 setDraftName('');
+                                                setDraftShorthand('');
                                                 setDraftError(undefined);
                                                 setDraftOpen(true);
                                             }}
                                             disabled={draftOpen}
-                                            className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                            className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                         >
                                             Add a team
                                         </button>
@@ -500,72 +499,118 @@ function ClubTeamsEditor({
                                         No teams attached yet.
                                     </p>
                                 ) : editing ? (
-                                    <ul className="mt-4 divide-y divide-white/10">
-                                        {teamList.map((team) => (
-                                            <TeamRow
-                                                key={team.id}
-                                                team={team}
-                                                error={teamErrors[team.id]}
-                                                onName={(name) => {
-                                                    setTeamErrors((current) => {
-                                                        const next = {
-                                                            ...current,
-                                                        };
-                                                        delete next[team.id];
+                                    <>
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            Shorthand name: what screen readers
+                                            call the team during games. Left
+                                            blank, they read the team's
+                                            initials.
+                                        </p>
+                                        {/* Headings over the columns; phones stack the boxes and rely on placeholders. */}
+                                        <div
+                                            aria-hidden="true"
+                                            className="mt-4 hidden gap-3 text-xs font-medium tracking-wide text-[var(--tl-faded)] uppercase md:grid md:grid-cols-[1fr_10rem_6rem]"
+                                        >
+                                            <span>Team name</span>
+                                            <span>Shorthand name</span>
+                                            <span />
+                                        </div>
+                                        <ul className="divide-y divide-ink/10">
+                                            {teamList.map((team) => (
+                                                <TeamRow
+                                                    key={team.id}
+                                                    team={team}
+                                                    error={teamErrors[team.id]}
+                                                    onChange={(changes) => {
+                                                        setTeamErrors(
+                                                            (current) => {
+                                                                const next = {
+                                                                    ...current,
+                                                                };
+                                                                delete next[
+                                                                    team.id
+                                                                ];
 
-                                                        return next;
-                                                    });
-                                                    setTeamList((current) =>
-                                                        current.map((item) =>
-                                                            item.id === team.id
-                                                                ? {
-                                                                      ...item,
-                                                                      name,
-                                                                  }
-                                                                : item,
-                                                        ),
-                                                    );
-                                                }}
-                                                onRemoved={() =>
-                                                    setTeamList((current) =>
-                                                        current.filter(
-                                                            (item) =>
-                                                                item.id !==
-                                                                team.id,
-                                                        ),
-                                                    )
-                                                }
-                                                onDeleteError={setDeleteError}
-                                            />
-                                        ))}
-                                        {draftOpen && (
-                                            <NewTeamRow
-                                                name={draftName}
-                                                error={draftError}
-                                                onName={(name) => {
-                                                    setDraftError(undefined);
-                                                    setDraftName(name);
-                                                }}
-                                                onDone={() => {
-                                                    setDraftOpen(false);
-                                                    setDraftName('');
-                                                    setDraftError(undefined);
-                                                }}
-                                            />
-                                        )}
-                                    </ul>
+                                                                return next;
+                                                            },
+                                                        );
+                                                        setTeamList((current) =>
+                                                            current.map(
+                                                                (item) =>
+                                                                    item.id ===
+                                                                    team.id
+                                                                        ? {
+                                                                              ...item,
+                                                                              ...changes,
+                                                                          }
+                                                                        : item,
+                                                            ),
+                                                        );
+                                                    }}
+                                                    onRemoved={() =>
+                                                        setTeamList((current) =>
+                                                            current.filter(
+                                                                (item) =>
+                                                                    item.id !==
+                                                                    team.id,
+                                                            ),
+                                                        )
+                                                    }
+                                                    onDeleteError={
+                                                        setDeleteError
+                                                    }
+                                                />
+                                            ))}
+                                            {draftOpen && (
+                                                <NewTeamRow
+                                                    name={draftName}
+                                                    shorthand={draftShorthand}
+                                                    error={draftError}
+                                                    onName={(name) => {
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                        setDraftName(name);
+                                                    }}
+                                                    onShorthand={(
+                                                        shorthand,
+                                                    ) => {
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                        setDraftShorthand(
+                                                            shorthand,
+                                                        );
+                                                    }}
+                                                    onDone={() => {
+                                                        setDraftOpen(false);
+                                                        setDraftName('');
+                                                        setDraftShorthand('');
+                                                        setDraftError(
+                                                            undefined,
+                                                        );
+                                                    }}
+                                                />
+                                            )}
+                                        </ul>
+                                    </>
                                 ) : (
-                                    <ul className="mt-4 divide-y divide-white/10">
+                                    <ul className="mt-4 divide-y divide-ink/10">
                                         {teamList.map((team) => (
                                             <li key={team.id} className="py-3">
                                                 {team.name}
+                                                {team.shorthand_name && (
+                                                    <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                                        ({team.shorthand_name})
+                                                    </span>
+                                                )}
                                             </li>
                                         ))}
                                     </ul>
                                 )}
                             </section>
 
-                            <section className="rounded-2xl border border-white/10 bg-[var(--tl-highlight)] p-5">
+                            <section className="rounded-2xl border border-ink/10 bg-[var(--tl-highlight)] p-5">
                                 <h3 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                                     Associated Players
                                 </h3>
@@ -586,7 +631,7 @@ function ClubTeamsEditor({
                                         No one is associated with this club yet.
                                     </p>
                                 ) : (
-                                    <ul className="mt-4 divide-y divide-white/10">
+                                    <ul className="mt-4 divide-y divide-ink/10">
                                         {members.map((member) => (
                                             <li
                                                 key={member.id}
@@ -608,12 +653,12 @@ function ClubTeamsEditor({
                         </div>
 
                         {editing && (
-                            <div className="flex gap-2 border-t border-white/10 px-6 py-4">
+                            <div className="flex gap-2 border-t border-ink/10 px-6 py-4">
                                 <button
                                     type="submit"
                                     form="club-details"
                                     disabled={saving}
-                                    className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                                    className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                 >
                                     {saving && <Spinner />}
                                     Save
@@ -622,7 +667,7 @@ function ClubTeamsEditor({
                                     type="button"
                                     onClick={cancelEdit}
                                     disabled={saving}
-                                    className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
+                                    className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
                                 >
                                     Cancel
                                 </button>
@@ -677,7 +722,7 @@ function ClubMembers({
         <div>
             <form
                 onSubmit={attach}
-                className="mt-4 flex flex-col gap-3 border-b border-white/10 pb-4 sm:flex-row sm:items-start"
+                className="mt-4 flex flex-col gap-3 border-b border-ink/10 pb-4 sm:flex-row sm:items-start"
             >
                 <div className="min-w-0 flex-1">
                     <select
@@ -703,7 +748,7 @@ function ClubMembers({
                 <button
                     type="submit"
                     disabled={add.processing || users.length === 0}
-                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-text)] hover:bg-[#d4b4d4] disabled:opacity-50"
+                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                 >
                     Add person
                 </button>
@@ -713,7 +758,7 @@ function ClubMembers({
                     No one is associated with this club yet.
                 </p>
             ) : (
-                <ul className="mt-4 divide-y divide-white/10">
+                <ul className="mt-4 divide-y divide-ink/10">
                     {members.map((member) => (
                         <li
                             key={member.id}
@@ -736,7 +781,7 @@ function ClubMembers({
                                                     { method: 'DELETE' },
                                                 ).then(onChanged)
                                             }
-                                            className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                            className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
                                         >
                                             Remove club admin
                                         </button>
@@ -751,7 +796,7 @@ function ClubMembers({
                                                     { method: 'POST' },
                                                 ).then(onChanged)
                                             }
-                                            className="h-9 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)] hover:text-white"
+                                            className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
                                         >
                                             Make club admin
                                         </button>
@@ -765,7 +810,7 @@ function ClubMembers({
                                         ).then(onChanged)
                                     }
                                     aria-label={`Remove ${member.name}`}
-                                    className="grid size-10 place-items-center rounded-full border border-white/15 text-[var(--tl-faded)] hover:text-white"
+                                    className="grid size-10 place-items-center rounded-full border border-ink/15 text-[var(--tl-faded)] hover:text-ink"
                                 >
                                     <Trash2 className="size-4" />
                                 </button>
@@ -781,13 +826,13 @@ function ClubMembers({
 function TeamRow({
     team,
     error,
-    onName,
+    onChange,
     onRemoved,
     onDeleteError,
 }: {
     team: Team;
     error?: string;
-    onName: (name: string) => void;
+    onChange: (changes: Partial<Pick<Team, 'name' | 'shorthand_name'>>) => void;
     onRemoved: () => void;
     onDeleteError: (message: string) => void;
 }) {
@@ -808,11 +853,13 @@ function TeamRow({
 
     return (
         <li>
-            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_10rem_6rem]">
                 <div>
                     <input
                         value={team.name}
-                        onChange={(event) => onName(event.target.value)}
+                        onChange={(event) =>
+                            onChange({ name: event.target.value })
+                        }
                         form="club-details"
                         aria-label={`Name for ${team.name}`}
                         className={`${fieldClass} w-full`}
@@ -822,6 +869,18 @@ function TeamRow({
                     />
                     <InputError message={error} className="mt-2" />
                 </div>
+                <input
+                    value={team.shorthand_name ?? ''}
+                    onChange={(event) =>
+                        onChange({ shorthand_name: event.target.value || null })
+                    }
+                    form="club-details"
+                    placeholder="Shorthand"
+                    aria-label={`Shorthand name for ${team.name}, read out by screen readers in games`}
+                    title="Read out by screen readers in games. Left blank, they read the team's initials."
+                    className={`${fieldClass} w-full`}
+                    maxLength={20}
+                />
                 <div className="flex gap-2">
                     {confirming ? (
                         <button
@@ -835,7 +894,7 @@ function TeamRow({
                         <button
                             type="button"
                             onClick={() => setConfirming(true)}
-                            className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                            className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)]"
                         >
                             Remove
                         </button>
@@ -848,18 +907,22 @@ function TeamRow({
 
 function NewTeamRow({
     name,
+    shorthand,
     error,
     onName,
+    onShorthand,
     onDone,
 }: {
     name: string;
+    shorthand: string;
     error?: string;
     onName: (name: string) => void;
+    onShorthand: (shorthand: string) => void;
     onDone: () => void;
 }) {
     return (
         <li>
-            <div className="grid gap-3 py-3 md:grid-cols-[1fr_auto]">
+            <div className="grid gap-3 py-3 md:grid-cols-[1fr_10rem_6rem]">
                 <div>
                     <input
                         value={name}
@@ -875,10 +938,20 @@ function NewTeamRow({
                     />
                     <InputError message={error} className="mt-2" />
                 </div>
+                <input
+                    value={shorthand}
+                    onChange={(event) => onShorthand(event.target.value)}
+                    form="club-details"
+                    placeholder="Shorthand"
+                    aria-label="Shorthand name, read out by screen readers in games"
+                    title="Read out by screen readers in games. Left blank, they read the team's initials."
+                    className={`${fieldClass} w-full`}
+                    maxLength={20}
+                />
                 <button
                     type="button"
                     onClick={onDone}
-                    className="h-10 rounded-full border border-white/15 px-4 text-sm text-[var(--tl-faded)]"
+                    className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)]"
                 >
                     Cancel
                 </button>
