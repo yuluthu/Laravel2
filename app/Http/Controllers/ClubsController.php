@@ -220,11 +220,10 @@ class ClubsController extends Controller
         $members = ClubUser::join('users', 'users.id', '=', 'club_user.user_id')
             ->where('club_user.club_id', $record->id)
             ->orderBy('users.name')
-            ->get(['users.id', 'users.name', 'users.email'])
+            ->get(['users.id', 'users.name'])
             ->map(fn ($member) => [
                 'id' => (int) $member->id,
                 'name' => $member->name,
-                'email' => $member->email,
             ])
             ->values();
 
@@ -237,11 +236,11 @@ class ClubsController extends Controller
 
         $users = $canEdit
             ? $available
-                ->get(['id', 'name', 'email'])
+                // No emails: club admins only need names to pick a player.
+                ->get(['id', 'name'])
                 ->map(fn ($person) => [
                     'id' => (int) $person->id,
                     'name' => $person->name,
-                    'email' => $person->email,
                 ])
                 ->values()
             : [];
@@ -260,11 +259,7 @@ class ClubsController extends Controller
             'teams' => $teams,
             'canEdit' => $canEdit,
             'canAssignAdmin' => $siteAdmin,
-            'members' => $members->map(fn ($member) => [
-                'id' => $member['id'],
-                'name' => $member['name'],
-                'email' => $canEdit ? $member['email'] : null,
-            ])->values(),
+            'members' => $members,
             'users' => $users,
         ]);
     }

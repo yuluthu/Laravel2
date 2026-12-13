@@ -56,7 +56,7 @@ Commands assume Ubuntu or Debian, a user called `deploy` and the app in `/srv/la
    # and change the domain in it, then:
    a2ensite laravel2 && a2dissite 000-default
    systemctl reload apache2
-   certbot --apache -d your-domain
+   certbot --apache -d your-domain --redirect --hsts
    ```
    [apache.conf](apache.conf) sends PHP to PHP-FPM and websockets on `/app/` to Reverb.
 
@@ -88,7 +88,7 @@ touch the live site. These steps assume `/srv/laravel2-dev` and port 8082 on the
 1. Folders, database and settings: repeat steps 3 to 5 with `/srv/laravel2-dev`, a new
    database, and in `shared/.env` the dev `APP_URL` and `REVERB_PORT=8082`.
 2. Apache: a second site from [apache.conf](apache.conf) with the dev domain, `/srv/laravel2-dev`
-   paths, port 8082 in `ProxyPass` and its own log names. Run `certbot` for the dev domain.
+   paths, port 8082 in `ProxyPass` and its own log names. Run `certbot --apache -d <dev domain> --redirect --hsts`.
 3. GitHub: under Settings > Environments, create `development` and add these variables. Anything
    left out falls back to the repository's production values.
 
@@ -109,6 +109,10 @@ touch the live site. These steps assume `/srv/laravel2-dev` and port 8082 on the
 - **Changing `shared/.env`:** each deploy caches the settings, so an edit only takes effect after
   `cd /srv/laravel2/current && php artisan optimize && sudo systemctl reload php8.4-fpm`
   (or the next deploy).
+
+- **HTTPS only:** a server set up before `--hsts` was added to step 7 gets it with
+  `certbot enhance --cert-name your-domain --redirect --hsts`. Session cookies are marked secure
+  whenever `APP_URL` starts with `https://`.
 
 - **Logs:** `/srv/laravel2/shared/storage/logs/laravel.log`, and `journalctl -u reverb` for Reverb.
 - **Roll back:** as `deploy`, run

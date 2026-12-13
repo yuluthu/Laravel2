@@ -93,6 +93,20 @@ class TimekeeperTest extends TestCase
         $this->startClock($this->admin)->assertNoContent();
     }
 
+    public function test_the_code_holder_loses_edit_rights_two_hours_after_kick_off(): void
+    {
+        $this->claim($this->sam, $this->game->timekeeper_code)->assertNoContent();
+        $this->startClock($this->sam)->assertNoContent();
+
+        $this->travel(119)->minutes();
+        $this->startClock($this->sam)->assertNoContent();
+
+        $this->travel(2)->minutes();
+        $this->startClock($this->sam)->assertForbidden();
+        $this->actingAs($this->sam)->getJson($this->url())->assertJson(['canEdit' => false, 'canClaim' => false]);
+        $this->startClock($this->admin)->assertNoContent();
+    }
+
     public function test_an_admin_unlock_lets_someone_new_take_over_with_the_same_code(): void
     {
         $this->claim($this->sam, $this->game->timekeeper_code)->assertNoContent();
