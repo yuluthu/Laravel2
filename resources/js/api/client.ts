@@ -1,3 +1,5 @@
+import { echo, echoIsConfigured } from '@laravel/echo-react';
+
 export class ApiError extends Error {
     status: number;
 
@@ -27,6 +29,13 @@ export async function api<T>(
         Accept: 'application/json',
         'X-XSRF-TOKEN': xsrfToken(),
     };
+
+    // Lets the server leave this tab out of the broadcast its own change causes.
+    const socketId = echoIsConfigured() ? echo().socketId() : undefined;
+
+    if (socketId) {
+        headers['X-Socket-ID'] = socketId;
+    }
 
     if (options.body === undefined) {
         body = undefined;

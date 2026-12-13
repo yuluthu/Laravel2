@@ -24,6 +24,9 @@ class GamesController extends Controller
     /** Game minute from which a flag catch can be recorded. */
     private const FLAG_CATCH_MINUTE = 20;
 
+    /** How long after its clock first starts a non-admin timekeeper can still change a game. */
+    private const TIMEKEEPER_HOURS = 2;
+
     public function showGame(Request $request, int $event, int $game): JsonResponse
     {
         $record = $this->gameQuery()
@@ -101,11 +104,25 @@ class GamesController extends Controller
         return response()->json(null, 204);
     }
 
-    /** Admins can run any game; anyone else only the game whose code they entered. */
+    /**
+     * Admins can run any game; anyone else only the game whose code they entered, until
+     * TIMEKEEPER_HOURS after its clock first started, so a result can't be changed later.
+     */
     private function canTimekeep(?User $user, int $event, int $game): bool
     {
-        return $user !== null
-            && ($user->canManageEvents($event) || (int) Game::where('id', $game)->value('timekeeper_id') === (int) $user->id);
+        if ($user === null) {
+            return false;
+        }
+
+        if ($user->canManageEvents($event)) {
+            return true;
+        }
+
+        $record = Game::where('id', $game)->first(['timekeeper_id', 'started_at']);
+
+        return $record !== null
+            && (int) $record->timekeeper_id === (int) $user->id
+            && ($record->started_at === null || now()->lt(Carbon::parse($record->started_at)->addHours(self::TIMEKEEPER_HOURS)));
     }
 
     public function storeGameEvent(Request $request, int $event, int $game): JsonResponse
@@ -467,7 +484,8 @@ class GamesController extends Controller
         $scores = GameScores::forGames([$game])[$game] ?? [];
 
         // The change is saved either way; a down websocket server only costs the live update.
-        rescue(fn () => GameUpdated::dispatch($event, [
+        // toOthers: the tab that made the change reloads itself, so it skips its own echo.
+        $update = new GameUpdated($event, [
             'game_id' => $game,
             'started' => $row->started_at !== null,
             'finished' => $row->finished_at !== null,
@@ -475,7 +493,12 @@ class GamesController extends Controller
             'team_a_score' => $scores[(int) $row->team_a_id] ?? 0,
             'team_b_score' => $scores[(int) $row->team_b_id] ?? 0,
             'flag_catch_team_id' => $this->activeFlagCatch($game)?->team_id,
-        ]));
+        ]);
+
+        // A block body, not fn(): broadcast() sends when its result is dropped, which must happen inside rescue().
+        rescue(function () use ($update) {
+            broadcast($update)->toOthers();
+        });
     }
 
     public function destroyGame(Request $request, int $event, int $game): JsonResponse
