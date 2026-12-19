@@ -425,12 +425,14 @@ class GamesController extends Controller
         $data = $request->validate([
             'elapsed' => ['required', 'integer', 'min:0', 'max:'.GameClock::MAX_MS],
             'running' => ['required', 'boolean'],
+            // The limit keeps run_second, in seconds, within its unsigned integer column.
+            'run' => ['sometimes', 'integer', 'min:0', 'max:4294967295000'],
         ]);
 
         Game::where('id', $game)->update([
             'clock_elapsed' => $data['elapsed'],
-            // Bank the run so far; the elapsed time sent can be nudged, this can't.
-            'clock_run_ms' => GameClock::runMs($record),
+            // The scorer's own count wins: a save sent again after a lost connection arrives late.
+            'clock_run_ms' => $data['run'] ?? GameClock::runMs($record),
             'clock_started_ms' => $data['running'] ? GameClock::nowMs() : null,
         ]);
 

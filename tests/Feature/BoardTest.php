@@ -39,6 +39,24 @@ class BoardTest extends TestCase
             ->assertJsonPath('fixtures.0.when', $first->start_time->format('D j M · H:i'));
     }
 
+    public function test_finished_games_do_not_push_live_and_upcoming_ones_off_the_board(): void
+    {
+        $home = Team::forceCreate(['name' => 'Home', 'club_id' => 0]);
+        $away = Team::forceCreate(['name' => 'Away', 'club_id' => 0]);
+        $cup = Event::forceCreate(['name' => 'Cup', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);
+        $game = fn ($start, $finished = null) => Game::forceCreate(['event_id' => (string) $cup->id, 'team_a_id' => $home->id, 'team_b_id' => $away->id, 'start_time' => $start, 'finished_at' => $finished]);
+
+        // As many as the board has room for, all earlier than the games still to watch.
+        foreach (range(1, 8) as $ignored) {
+            $game(now()->subHours(2), now()->subHour());
+        }
+
+        $live = $game(now()->subMinutes(10));
+        $upcoming = $game(now()->addHour());
+
+        $this->getJson('/api/board')->assertJsonPath('fixtures.*.game_id', [$live->id, $upcoming->id]);
+    }
+
     public function test_the_roster_board_shows_only_the_players_own_games_at_each_event(): void
     {
         $player = User::factory()->create();

@@ -5,8 +5,13 @@ import { api } from '@/api/client';
 import { ClubMark } from '@/components/club-mark';
 import { EventOfficials } from '@/components/event-officials';
 import { FormError } from '@/components/form-error';
-import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
-import type { GameClockState, LiveClock } from '@/components/game-clock';
+import {
+    GameClock,
+    newestClock,
+    useLiveGames,
+    useReloadOnConnect,
+} from '@/components/game-clock';
+import type { GameClockState, LiveGame } from '@/components/game-clock';
 import InputError from '@/components/input-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
@@ -240,6 +245,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
 
         api<EventStats>(`/api/events/${eventId}/stats`).then(setStats);
     }, [tab, eventId]);
+
+    useReloadOnConnect(loadEvent);
 
     useEffect(() => {
         loadEvent();
@@ -794,10 +801,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 <GameTile
                                                     key={game.id}
                                                     game={game}
-                                                    clockSince={gamesLoadedAt}
-                                                    liveClock={
-                                                        liveGames[game.id]
-                                                    }
+                                                    loadedAt={gamesLoadedAt}
+                                                    live={liveGames[game.id]}
                                                     teams={teams}
                                                     pitches={event.pitches}
                                                     eventId={eventId}
@@ -1341,7 +1346,7 @@ function RosterCard({
     onChanged: (rosters: Roster[]) => void;
 }) {
     const [saving, setSaving] = useState(false);
-    const [numberError, setNumberError] = useState<string | null>(null);
+    const [playerError, setPlayerError] = useState<string | null>(null);
     const form = useForm({ user_id: '', shirt_number: '' });
 
     async function addPlayer(e: FormEvent) {
@@ -1368,7 +1373,7 @@ function RosterCard({
             return;
         }
 
-        setNumberError(null);
+        setPlayerError(null);
 
         try {
             onChanged(
@@ -1378,7 +1383,7 @@ function RosterCard({
                 ),
             );
         } catch (error) {
-            setNumberError(
+            setPlayerError(
                 `${player.name}: ${errorMessage(
                     error,
                     'the shirt number could not be saved.',
@@ -1387,12 +1392,21 @@ function RosterCard({
         }
     }
 
-    async function removePlayer(userId: number) {
-        const updated = await api<Roster[]>(
-            `/api/events/${eventId}/teams/${roster.team_id}/roster/${userId}`,
-            { method: 'DELETE' },
-        );
-        onChanged(updated);
+    async function removePlayer(player: RosterPlayer) {
+        setPlayerError(null);
+
+        try {
+            onChanged(
+                await api<Roster[]>(
+                    `/api/events/${eventId}/teams/${roster.team_id}/roster/${player.id}`,
+                    { method: 'DELETE' },
+                ),
+            );
+        } catch (error) {
+            setPlayerError(
+                `${player.name}: ${errorMessage(error, 'could not be removed.')}`,
+            );
+        }
     }
 
     return (
@@ -1472,7 +1486,7 @@ function RosterCard({
                     </form>
                 )}
             </div>
-            <InputError message={numberError ?? undefined} className="mt-4" />
+            <InputError message={playerError ?? undefined} className="mt-4" />
             {roster.players.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No players on this roster yet.
@@ -1514,7 +1528,7 @@ function RosterCard({
                             {roster.canManage && (
                                 <button
                                     type="button"
-                                    onClick={() => removePlayer(player.id)}
+                                    onClick={() => removePlayer(player)}
                                     aria-label={`Remove ${player.name}`}
                                     className="text-red-200"
                                 >
@@ -1535,8 +1549,8 @@ function scoreText(score: number | null): string {
 
 function GameTile({
     game,
-    clockSince,
-    liveClock,
+    loadedAt,
+    live,
     teams,
     pitches,
     eventId,
@@ -1545,8 +1559,8 @@ function GameTile({
     onRemoved,
 }: {
     game: Game;
-    clockSince: number;
-    liveClock: LiveClock | undefined;
+    loadedAt: number;
+    live: LiveGame | undefined;
     teams: SignedUpTeam[];
     pitches: number;
     eventId: number;
@@ -1556,7 +1570,10 @@ function GameTile({
 }) {
     const [editingGame, setEditingGame] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
-    const shown = newestClock(game.clock, game.started, clockSince, liveClock);
+    const [removeError, setRemoveError] = useState<string | null>(null);
+    const shown = newestClock(game.clock, game.started, loadedAt, live);
+    // A live update beats the last load only if it arrived after it.
+    const score = live && live.since > loadedAt ? live : game;
     const form = useForm({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
@@ -1585,10 +1602,18 @@ function GameTile({
     }
 
     async function remove() {
-        await api(`/api/events/${eventId}/games/${game.id}`, {
-            method: 'DELETE',
-        });
-        onRemoved();
+        setRemoveError(null);
+
+        try {
+            await api(`/api/events/${eventId}/games/${game.id}`, {
+                method: 'DELETE',
+            });
+            onRemoved();
+        } catch (error) {
+            setRemoveError(
+                errorMessage(error, 'That game could not be removed.'),
+            );
+        }
     }
 
     return (
@@ -1670,18 +1695,18 @@ function GameTile({
                             </div>
                             <div className="shrink-0 text-center">
                                 <p className="text-3xl font-semibold tracking-tight">
-                                    {scoreText(game.team_a_score)}
+                                    {scoreText(score.team_a_score)}
                                     {flagMark(
                                         game.team_a.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                     <span className="mx-2 text-[var(--tl-dark)]">
                                         –
                                     </span>
-                                    {scoreText(game.team_b_score)}
+                                    {scoreText(score.team_b_score)}
                                     {flagMark(
                                         game.team_b.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                 </p>
                                 {shown.started && (
@@ -1715,12 +1740,12 @@ function GameTile({
                                 ·
                             </span>
                             Pitch {game.pitch}
-                            {game.finished && (
+                            {score.finished && (
                                 <span className="mx-2 text-[var(--tl-dark)]">
                                     ·
                                 </span>
                             )}
-                            {game.finished && 'Finished'}
+                            {score.finished && 'Finished'}
                         </p>
                     </Link>
                     {canEdit && (
@@ -1740,6 +1765,10 @@ function GameTile({
                             </PillButton>
                         </div>
                     )}
+                    <InputError
+                        message={removeError ?? undefined}
+                        className="px-5 pb-5 text-center"
+                    />
                 </>
             )}
         </li>

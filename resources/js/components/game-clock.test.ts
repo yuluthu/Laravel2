@@ -1,12 +1,38 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     clockMs,
     formatClock,
     maxClockMs,
     newestClock,
+    onConnected,
     runMs,
 } from './game-clock';
+
+const socket = vi.hoisted(() => ({
+    status: 'connecting',
+    listeners: new Set<(status: string) => void>(),
+}));
+
+vi.mock('@laravel/echo-react', () => ({
+    echo: () => ({
+        connectionStatus: () => socket.status,
+        connector: {
+            onConnectionChange: (listener: (status: string) => void) => {
+                socket.listeners.add(listener);
+
+                return () => socket.listeners.delete(listener);
+            },
+        },
+    }),
+}));
+
+/** Echo reports most changes twice: as the change itself, and as "any change". */
+function socketBecomes(status: string) {
+    socket.status = status;
+    socket.listeners.forEach((listener) => listener(status));
+    socket.listeners.forEach((listener) => listener(status));
+}
 
 const running = { elapsed: 60_000, running: true, run: 50_000 };
 const stopped = { ...running, running: false };
@@ -61,5 +87,37 @@ describe('newestClock', () => {
         const loaded = { clock: running, started: false, since: 3_000 };
         expect(newestClock(running, false, 3_000, live)).toEqual(loaded);
         expect(newestClock(running, false, 3_000, undefined)).toEqual(loaded);
+    });
+});
+
+describe('onConnected', () => {
+    it('calls back once each time the connection comes up, until stopped', () => {
+        const callback = vi.fn();
+        const stop = onConnected(callback);
+
+        socketBecomes('connected');
+        expect(callback).toHaveBeenCalledTimes(1);
+
+        socketBecomes('connecting');
+        socketBecomes('failed');
+        expect(callback).toHaveBeenCalledTimes(1);
+
+        socketBecomes('connected');
+        expect(callback).toHaveBeenCalledTimes(2);
+
+        stop();
+        socketBecomes('connecting');
+        socketBecomes('connected');
+        expect(callback).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a page that was connected all along alone', () => {
+        socket.status = 'connected';
+        const callback = vi.fn();
+        const stop = onConnected(callback);
+
+        socketBecomes('connected');
+        expect(callback).not.toHaveBeenCalled();
+        stop();
     });
 });

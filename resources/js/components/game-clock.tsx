@@ -1,5 +1,5 @@
-import { useEchoPublic } from '@laravel/echo-react';
-import { useEffect, useState } from 'react';
+import { echo, useEchoPublic } from '@laravel/echo-react';
+import { useEffect, useEffectEvent, useState } from 'react';
 
 /** The clock as the server last reported it. */
 export type GameClockState = {
@@ -53,6 +53,27 @@ export function useLiveGames(channel: string): Record<number, LiveGame> {
     );
 
     return games;
+}
+
+/** Calls back each time the websocket connects. Returns a function that stops it. */
+export function onConnected(callback: () => void): () => void {
+    let status = echo().connectionStatus();
+
+    return echo().connector.onConnectionChange((next) => {
+        const before = status;
+        status = next;
+
+        if (next === 'connected' && before !== 'connected') {
+            callback();
+        }
+    });
+}
+
+/** Reload when the websocket connects: updates sent while it was down never arrive. */
+export function useReloadOnConnect(reload: () => void) {
+    const onConnect = useEffectEvent(reload);
+
+    useEffect(() => onConnected(() => onConnect()), []);
 }
 
 /** Whichever is newer: the clock from the last page load, or the last live update. */

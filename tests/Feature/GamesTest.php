@@ -178,6 +178,19 @@ class GamesTest extends TestCase
         $this->clock(-1, true)->assertJsonValidationErrors('elapsed');
     }
 
+    public function test_a_clock_save_that_arrives_late_brings_the_run_time_it_missed(): void
+    {
+        $this->freezeTime();
+        $this->actingAs($this->admin);
+        $save = fn (int $run) => $this->putJson($this->url('/clock'), ['elapsed' => 90000, 'running' => true, 'run' => $run]);
+
+        $save(90000)->assertNoContent();
+        $this->getJson($this->url())->assertJsonPath('game.clock', ['elapsed' => 90000, 'running' => true, 'run' => 90000]);
+
+        $save(-1)->assertJsonValidationErrors('run');
+        $save(PHP_INT_MAX)->assertJsonValidationErrors('run');
+    }
+
     public function test_a_goal_is_credited_to_the_rostered_player_at_that_run_time(): void
     {
         $this->game->forceFill(['clock_run_ms' => 330500])->save();

@@ -8,18 +8,18 @@ import {
     Play,
     Trash2,
 } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, api } from '@/api/client';
+import { ApiError, api, keepTrying } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
 import { ClubMark } from '@/components/club-mark';
 import { GameAnnouncer, spokenNames } from '@/components/game-announcer';
 import {
     clockMs,
-    maxClockMs,
     runMs,
     useGameUpdates,
     useNow,
+    useReloadOnConnect,
 } from '@/components/game-clock';
 import type { GameClockState } from '@/components/game-clock';
 import { GameOfficials } from '@/components/game-officials';
@@ -37,6 +37,7 @@ import { formatDate } from '@/lib/dates';
 import { fieldClass } from '@/lib/field-styles';
 import { flagMark } from '@/lib/flag-catch';
 import { releasePrompt } from '@/lib/release-prompts';
+import { clockAtZero, createStopwatch } from '@/lib/stopwatch';
 import { show as eventShow } from '@/routes/events';
 
 type GameSide = {
@@ -117,100 +118,32 @@ function clock(minute: number, second: number): string {
 }
 
 /** The game clock, kept on the server so the event page and board can show it. */
-function useStopwatch(url: string, onError: (message: string) => void) {
-    const [anchor, setAnchor] = useState({
-        clock: { elapsed: 0, running: false, run: 0 } as GameClockState,
-        since: 0,
-    });
-    // Handlers read the latest clock even from a stale render (e.g. after an await).
-    const latest = useRef(anchor);
-    // One save in flight at a time; clicks made meanwhile are sent together after it.
-    const saving = useRef(false);
-    const unsaved = useRef(false);
+function useStopwatch(url: string) {
+    const [anchor, setAnchor] = useState(clockAtZero);
+    // Apart from the page's other errors, so a save getting through clears only this one.
+    const [error, setError] = useState<string | null>(null);
+    const stopwatch = useMemo(
+        () =>
+            createStopwatch({
+                save: (body) => api(url, { method: 'PUT', body }),
+                onChange: setAnchor,
+                onError: setError,
+            }),
+        [url],
+    );
     const now = useNow(anchor.clock.running);
     const totalSeconds = Math.floor(
         clockMs(anchor.clock, anchor.since, now) / 1000,
     );
 
-    function show(clock: GameClockState) {
-        latest.current = { clock, since: Date.now() };
-        setAnchor(latest.current);
-    }
-
-    // Server copies that arrive mid-save are older than the screen, so showing them makes the clock jump back.
-    function load(clock: GameClockState) {
-        if (!saving.current) {
-            show(clock);
-        }
-    }
-
-    async function send() {
-        if (saving.current) {
-            unsaved.current = true;
-
-            return;
-        }
-
-        saving.current = true;
-
-        do {
-            unsaved.current = false;
-            const { clock, since } = latest.current;
-
-            try {
-                // Elapsed as of sending, so a queued save doesn't lose the time it waited.
-                await api(url, {
-                    method: 'PUT',
-                    body: {
-                        running: clock.running,
-                        elapsed: clockMs(clock, since, Date.now()),
-                    },
-                });
-            } catch {
-                onError('The clock could not be saved. Please try again.');
-            }
-        } while (unsaved.current);
-
-        saving.current = false;
-    }
-
-    function save(running: boolean, deltaMs = 0) {
-        const { clock, since } = latest.current;
-        show({
-            running,
-            elapsed: Math.max(
-                0,
-                Math.min(
-                    maxClockMs,
-                    clockMs(clock, since, Date.now()) + deltaMs,
-                ),
-            ),
-            // Nudges move the game time only; the run carries on untouched.
-            run: runMs(clock, since, Date.now()),
-        });
-        send();
-    }
-
     return {
+        ...stopwatch,
+        error,
         running: anchor.clock.running,
         minute: Math.floor(totalSeconds / 60),
         second: totalSeconds % 60,
         // Seconds the clock has actually run; card timers count against this.
         runSeconds: Math.floor(runMs(anchor.clock, anchor.since, now) / 1000),
-        load,
-        start: () => {
-            if (!latest.current.clock.running) {
-                save(true);
-            }
-        },
-        pause: () => {
-            if (latest.current.clock.running) {
-                save(false);
-            }
-        },
-        // Shift the clock forwards or backwards, keeping it within range.
-        adjust: (deltaMs: number) =>
-            save(latest.current.clock.running, deltaMs),
     };
 }
 
@@ -311,7 +244,6 @@ export default function EventGame({
     const focusHidden = focus ? 'max-md:hidden' : '';
     const stopwatch = useStopwatch(
         `/api/events/${eventId}/games/${gameId}/clock`,
-        setPageError,
     );
 
     useEffect(() => {
@@ -331,6 +263,8 @@ export default function EventGame({
     }, [gameEvents]);
 
     function loadGame() {
+        const askedAt = Date.now();
+
         return api<{
             event: { id: number; name: string; timeouts: number };
             game: Game;
@@ -344,7 +278,7 @@ export default function EventGame({
             setEventName(data.event.name);
             setTimeoutsPerTeam(data.event.timeouts);
             setGame(data.game);
-            stopwatch.load(data.game.clock);
+            stopwatch.load(data.game.clock, askedAt);
             setTargetScore(data.targetScore);
             setCanEdit(data.canEdit);
             setCanClaim(data.canClaim);
@@ -363,6 +297,8 @@ export default function EventGame({
             loadGame();
         }
     });
+
+    useReloadOnConnect(loadGame);
 
     useEffect(() => {
         loadGame();
@@ -418,8 +354,15 @@ export default function EventGame({
                 },
             );
 
+            const loaded = await keepTrying(loadGame, () =>
+                setPageError(
+                    'That was saved. The score will update when the connection is back.',
+                ),
+            );
+            setPageError(null);
+
             // The server decides whether this event ended the game.
-            if ((await loadGame()).game.finished) {
+            if (loaded.game.finished) {
                 stopwatch.pause();
             }
 
@@ -429,12 +372,22 @@ export default function EventGame({
                 setEditing(created.id);
             }
         } catch (error) {
-            setPageError(
-                error instanceof ApiError &&
+            if (error instanceof ApiError) {
+                setPageError(
                     Object.keys(error.errors).length > 0
-                    ? Object.values(error.errors).join(' ')
-                    : 'That event could not be saved. Please try again.',
-            );
+                        ? Object.values(error.errors).join(' ')
+                        : 'That event could not be saved. Please try again.',
+                );
+            } else {
+                // It may have been saved with only the reply lost, so the buttons stay blocked until the list is right.
+                setPageError(
+                    'The connection dropped. Checking whether that was saved.',
+                );
+                await keepTrying(loadGame, () => {});
+                setPageError(
+                    'The connection dropped. If that is not in the match events below, record it again.',
+                );
+            }
         } finally {
             setSaving(null);
         }
@@ -1165,13 +1118,17 @@ export default function EventGame({
                                     </>
                                 )}
                             </p>
-                            {pageError && (
-                                <p
-                                    role="alert"
-                                    className="mx-6 mt-4 rounded-xl border border-red-300/40 px-4 py-2 text-center text-sm text-red-200"
-                                >
-                                    {pageError}
-                                </p>
+                            {[stopwatch.error, pageError].map(
+                                (message, index) =>
+                                    message && (
+                                        <p
+                                            key={index}
+                                            role="alert"
+                                            className="mx-6 mt-4 rounded-xl border border-red-300/40 px-4 py-2 text-center text-sm text-red-200"
+                                        >
+                                            {message}
+                                        </p>
+                                    ),
                             )}
                             {canClaim && (
                                 <form
