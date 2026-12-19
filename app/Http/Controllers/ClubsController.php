@@ -16,7 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Illuminate\Validation\ValidationException;
 
 class ClubsController extends Controller
 {
@@ -61,11 +61,7 @@ class ClubsController extends Controller
         $data = $this->validatedClub($request);
 
         if (Team::where('name', $data['name'])->exists()) {
-            return response()->json([
-                'errors' => [
-                    'name' => ['A team with that name already exists.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['name' => 'A team with that name already exists.']);
         }
 
         $clubId = DB::transaction(function () use ($request, $data) {
@@ -152,11 +148,7 @@ class ClubsController extends Controller
         abort_unless($request->user()?->is_admin, 403);
 
         if (! ClubUser::where('club_id', $club)->where('user_id', $user)->exists()) {
-            return response()->json([
-                'errors' => [
-                    'user_id' => ['Choose a player from this club.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['user_id' => 'Choose a player from this club.']);
         }
 
         UserRole::firstOrCreate([
@@ -198,9 +190,7 @@ class ClubsController extends Controller
     {
         $record = Club::where('id', $club)->first(['id', 'name', 'logo', 'club_type', 'location', 'active']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         $teams = Team::where('club_id', $club)
             ->orderBy('name')

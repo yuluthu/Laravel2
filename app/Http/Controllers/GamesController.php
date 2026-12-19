@@ -17,7 +17,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class GamesController extends Controller
 {
@@ -34,9 +33,7 @@ class GamesController extends Controller
             ->where('games.event_id', (string) $event)
             ->first();
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         $eventRecord = Event::where('id', $event)->first(['name', 'timeouts']);
         $user = $request->user();
@@ -81,7 +78,7 @@ class GamesController extends Controller
         if ($claimed === 0) {
             abort_unless(Game::where('id', $game)->where('event_id', (string) $event)->exists(), 404);
 
-            return response()->json(['errors' => ['code' => ["That code isn't right."]]], 422);
+            throw ValidationException::withMessages(['code' => "That code isn't right."]);
         }
 
         // Lets an admin's open page show who took the game.
@@ -131,9 +128,7 @@ class GamesController extends Controller
             ->where('event_id', (string) $event)
             ->first(['id', 'team_a_id', 'team_b_id', 'clock_run_ms', 'clock_started_ms']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         abort_unless($this->canTimekeep($request->user(), $event, $game), 403);
 
@@ -151,11 +146,7 @@ class GamesController extends Controller
         ]);
 
         if ($data['type'] === 'flag_catch' && (int) $data['minute'] < self::FLAG_CATCH_MINUTE) {
-            return response()->json([
-                'errors' => [
-                    'type' => ['The flag can only be caught after '.self::FLAG_CATCH_MINUTE.' minutes.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['type' => 'The flag can only be caught after '.self::FLAG_CATCH_MINUTE.' minutes.']);
         }
 
         if ($data['type'] === 'timeout') {
@@ -167,21 +158,17 @@ class GamesController extends Controller
             : $this->rosterEntry($event, (int) $data['team_id'], 'user_id', (int) $data['player_id']);
 
         if ($data['player_id'] !== null && $entry === null) {
-            return response()->json([
-                'errors' => [
-                    'player_id' => ['Choose a player from that team.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['player_id' => 'Choose a player from that team.']);
         }
 
         $id = DB::transaction(function () use ($event, $game, $data, $entry, $record) {
             // Locking the game row makes a second scorer's request wait here, so both checks see the first one's event.
             if (Game::whereKey($game)->lockForUpdate()->value('finished_at') !== null) {
-                return 'That game has finished.';
+                throw ValidationException::withMessages(['type' => 'That game has finished.']);
             }
 
             if ($data['type'] === 'flag_catch' && $this->activeFlagCatch($game) !== null) {
-                return 'The flag has already been caught.';
+                throw ValidationException::withMessages(['type' => 'The flag has already been caught.']);
             }
 
             $timeoutsUsed = GameEvent::where('game_id', $game)
@@ -191,7 +178,7 @@ class GamesController extends Controller
                 ->count();
 
             if ($data['type'] === 'timeout' && $timeoutsUsed >= (int) Event::where('id', $event)->value('timeouts')) {
-                return 'That team has no timeouts left.';
+                throw ValidationException::withMessages(['type' => 'That team has no timeouts left.']);
             }
 
             $id = GameEvent::create([
@@ -210,10 +197,6 @@ class GamesController extends Controller
 
             return $id;
         });
-
-        if (is_string($id)) {
-            return response()->json(['errors' => ['type' => [$id]]], 422);
-        }
 
         $this->broadcastGame($event, $game);
 
@@ -234,11 +217,7 @@ class GamesController extends Controller
         abort_if($record === null, 404);
 
         if ((int) $record->type_id === GameEvent::TIMEOUT) {
-            return response()->json([
-                'errors' => [
-                    'player_id' => ['A timeout is not credited to a player.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['player_id' => 'A timeout is not credited to a player.']);
         }
 
         $data = $request->validate([
@@ -258,11 +237,7 @@ class GamesController extends Controller
         };
 
         if ($playerId !== null && $entry === null) {
-            return response()->json([
-                'errors' => [
-                    'player_id' => ['Choose a player from that team.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['player_id' => 'Choose a player from that team.']);
         }
 
         GameEvent::where('id', $gameEvent)->update([
@@ -403,18 +378,12 @@ class GamesController extends Controller
     {
         $record = Event::where('id', $event)->first(['id', 'date_end']);
 
-        if ($record === null) {
-            abort(404);
-        }
+        abort_if($record === null, 404);
 
         abort_unless($request->user()?->canManageEvents($event), 403);
 
         if (! $this->isTodayOrLater($record->date_end)) {
-            return response()->json([
-                'errors' => [
-                    'start_time' => ['That event has already ended.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['start_time' => 'That event has already ended.']);
         }
 
         $data = $this->validatedGame($request, $event);
@@ -437,9 +406,7 @@ class GamesController extends Controller
         );
 
         if (Game::where('id', $game)->whereNotNull('started_at')->exists()) {
-            return response()->json([
-                'errors' => ['start_time' => ['This game has started, so it can no longer be edited.']],
-            ], 422);
+            throw ValidationException::withMessages(['start_time' => 'This game has started, so it can no longer be edited.']);
         }
 
         Game::where('id', $game)->update($this->validatedGame($request, $event, $game));

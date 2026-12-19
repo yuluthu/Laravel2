@@ -29,7 +29,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'assignAdmin'])->name('api.clubs.users.admin');
     Route::delete('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'removeAdmin'])->name('api.clubs.users.admin.destroy');
     Route::delete('/clubs/{club}/users/{user}', [ClubsController::class, 'detachUser'])->name('api.clubs.users.destroy');
-    Route::get('/teams', [TeamsController::class, 'index'])->name('api.teams.index');
     Route::post('/teams', [TeamsController::class, 'store'])->name('api.teams.store');
     Route::patch('/teams/{team}', [TeamsController::class, 'update'])->name('api.teams.update');
     Route::delete('/teams/{team}', [TeamsController::class, 'destroy'])->name('api.teams.destroy');

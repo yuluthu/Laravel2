@@ -13,7 +13,7 @@ use App\Models\UserRefereeTest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Illuminate\Validation\ValidationException;
 
 /** Who is scheduled to officiate a game. Everyone can see it; that event's admins change it. */
 class GameOfficialsController extends Controller
@@ -113,11 +113,11 @@ class GameOfficialsController extends Controller
         $test = GameOfficial::POSITIONS[$position]['test'];
 
         if ($test !== null && ! UserRefereeTest::where('user_id', $user->id)->where('referee_test_id', $test)->exists()) {
-            return $this->refuse("{$user->name} hasn't passed the ".RefereeTest::where('id', $test)->value('name').' test.');
+            $this->refuse("{$user->name} hasn't passed the ".RefereeTest::where('id', $test)->value('name').' test.');
         }
 
         if (isset($this->playingIn($record)[$user->id])) {
-            return $this->refuse("{$user->name} is on a roster for one of the teams in this game.");
+            $this->refuse("{$user->name} is on a roster for one of the teams in this game.");
         }
 
         $elsewhere = GameOfficial::where('game_id', $game)
@@ -126,7 +126,7 @@ class GameOfficialsController extends Controller
             ->exists();
 
         if ($elsewhere) {
-            return $this->refuse("{$user->name} is already officiating this game.");
+            $this->refuse("{$user->name} is already officiating this game.");
         }
 
         GameOfficial::updateOrCreate(
@@ -166,9 +166,7 @@ class GameOfficialsController extends Controller
                 'team_b.club_id as team_b_club_id',
             ]);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         return $record;
     }
@@ -276,8 +274,8 @@ class GameOfficialsController extends Controller
             ->values();
     }
 
-    private function refuse(string $message): JsonResponse
+    private function refuse(string $message): never
     {
-        return response()->json(['errors' => ['user_id' => [$message]]], 422);
+        throw ValidationException::withMessages(['user_id' => $message]);
     }
 }

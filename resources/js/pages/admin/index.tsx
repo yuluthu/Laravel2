@@ -1,8 +1,13 @@
-import { Head, Link } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { api, ApiError } from '@/api/client';
-import { AppHeader } from '@/components/app-header';
+import { api } from '@/api/client';
+import { Page } from '@/components/page';
+import { PillButton } from '@/components/pill-button';
+import { Tabs } from '@/components/tabs';
+import { formatDate } from '@/lib/dates';
+import { fieldClass } from '@/lib/field-styles';
+import { errorMessage } from '@/lib/save-errors';
 import { teams as clubTeams } from '@/routes/clubs';
 import { show as eventShow } from '@/routes/events';
 
@@ -40,28 +45,7 @@ type EventInfo = {
     date_end: string;
 };
 
-const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-];
-
 const tabs = ['Users', 'Clubs', 'Events'] as const;
-
-function formatDate(value: string): string {
-    const [year, month, day] = value.split('-');
-
-    return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
-}
 
 export default function AdminIndex() {
     const [counts, setCounts] = useState<Counts | null>(null);
@@ -119,13 +103,7 @@ export default function AdminIndex() {
             setName('');
             setEmail('');
         } catch (error) {
-            setFormError(
-                error instanceof ApiError
-                    ? (error.errors.email ??
-                          error.errors.name ??
-                          'Could not add that user.')
-                    : 'Could not add that user.',
-            );
+            setFormError(errorMessage(error, 'Could not add that user.'));
         } finally {
             setSaving(false);
         }
@@ -155,11 +133,7 @@ export default function AdminIndex() {
         } catch (error) {
             setRoleErrors((current) => ({
                 ...current,
-                [user.id]:
-                    error instanceof ApiError
-                        ? (Object.values(error.errors)[0] ??
-                          'Could not save those roles.')
-                        : 'Could not save those roles.',
+                [user.id]: errorMessage(error, 'Could not save those roles.'),
             }));
         } finally {
             setSavingRoles(null);
@@ -167,144 +141,119 @@ export default function AdminIndex() {
     }
 
     return (
-        <>
-            <Head title="Admin" />
-            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
-                <AppHeader />
-                <main className="mx-auto max-w-6xl px-5 py-12">
-                    <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
-                        Site admin
-                    </p>
-                    <h1 className="mt-2 text-4xl font-semibold tracking-tight">
-                        Admin
-                    </h1>
-                    <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
-                        Users, clubs, and events across QuadTrack.
-                    </p>
+        <Page title="Admin">
+            <p className="text-sm tracking-wide text-[var(--tl-primary)] uppercase">
+                Site admin
+            </p>
+            <h1 className="mt-2 text-4xl font-semibold tracking-tight">
+                Admin
+            </h1>
+            <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
+                Users, clubs, and events across QuadTrack.
+            </p>
 
-                    <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                        <Stat label="Users" value={counts?.users} />
-                        <Stat label="Clubs" value={counts?.clubs} />
-                        <Stat label="Teams" value={counts?.teams} />
-                        <Stat label="Events" value={counts?.events} />
-                        <Stat label="Games" value={counts?.games} />
-                    </dl>
+            <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <Stat label="Users" value={counts?.users} />
+                <Stat label="Clubs" value={counts?.clubs} />
+                <Stat label="Teams" value={counts?.teams} />
+                <Stat label="Events" value={counts?.events} />
+                <Stat label="Games" value={counts?.games} />
+            </dl>
 
-                    <div className="mt-8 flex flex-wrap gap-2" role="tablist">
-                        {tabs.map((name) => (
-                            <button
-                                key={name}
-                                type="button"
-                                role="tab"
-                                aria-selected={tab === name}
-                                onClick={() => setTab(name)}
-                                className={
-                                    tab === name
-                                        ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                        : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                }
-                            >
-                                {name}
-                            </button>
+            <Tabs
+                tabs={tabs.map((name) => ({ name, label: name }))}
+                selected={tab}
+                onSelect={setTab}
+            />
+
+            {tab === 'Users' && (
+                <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
+                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                        Users
+                    </h2>
+                    <form
+                        onSubmit={addUser}
+                        className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+                    >
+                        <input
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="Name"
+                            required
+                            className={fieldClass}
+                        />
+                        <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email address (optional)"
+                            className={fieldClass}
+                        />
+                        <PillButton type="submit" disabled={saving}>
+                            Add user
+                        </PillButton>
+                    </form>
+                    {formError && (
+                        <p className="mt-3 text-sm text-red-200">{formError}</p>
+                    )}
+                    <ul className="mt-4 divide-y divide-ink/10">
+                        {users.map((user) => (
+                            <li key={user.id} className="py-3">
+                                <UserRoles
+                                    user={user}
+                                    saving={savingRoles === user.id}
+                                    error={roleErrors[user.id]}
+                                    onChange={(change) =>
+                                        saveRoles(user, change)
+                                    }
+                                />
+                            </li>
                         ))}
-                    </div>
+                    </ul>
+                </section>
+            )}
 
-                    {tab === 'Users' && (
-                        <section className="mt-6 rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] p-5">
-                            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
-                                Users
-                            </h2>
-                            <form
-                                onSubmit={addUser}
-                                className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]"
+            {tab === 'Clubs' && (
+                <Panel title="Clubs">
+                    {clubs.map((club) => (
+                        <li key={club.id} className="py-3">
+                            <Link
+                                href={clubTeams(club.id)}
+                                className="hover:text-[var(--tl-primary)]"
                             >
-                                <input
-                                    value={name}
-                                    onChange={(e) => setName(e.target.value)}
-                                    placeholder="Name"
-                                    required
-                                    className="h-10 rounded-xl border border-ink/10 bg-[var(--tl-bg)] px-3 text-sm"
-                                />
-                                <input
-                                    type="email"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="Email address (optional)"
-                                    className="h-10 rounded-xl border border-ink/10 bg-[var(--tl-bg)] px-3 text-sm"
-                                />
-                                <button
-                                    type="submit"
-                                    disabled={saving}
-                                    className="h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
-                                >
-                                    Add user
-                                </button>
-                            </form>
-                            {formError && (
-                                <p className="mt-3 text-sm text-red-200">
-                                    {formError}
-                                </p>
-                            )}
-                            <ul className="mt-4 divide-y divide-ink/10">
-                                {users.map((user) => (
-                                    <li key={user.id} className="py-3">
-                                        <UserRoles
-                                            user={user}
-                                            saving={savingRoles === user.id}
-                                            error={roleErrors[user.id]}
-                                            onChange={(change) =>
-                                                saveRoles(user, change)
-                                            }
-                                        />
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    )}
-
-                    {tab === 'Clubs' && (
-                        <Panel title="Clubs">
-                            {clubs.map((club) => (
-                                <li key={club.id} className="py-3">
-                                    <Link
-                                        href={clubTeams(club.id)}
-                                        className="hover:text-[var(--tl-primary)]"
-                                    >
-                                        {club.name}
-                                    </Link>
-                                    <p className="text-sm text-[var(--tl-faded)]">
-                                        {club.admin_names.length > 0
-                                            ? club.admin_names.join(', ')
-                                            : 'No club admin'}
-                                    </p>
-                                </li>
-                            ))}
-                        </Panel>
-                    )}
-                    {tab === 'Events' && (
-                        <Panel title="Events">
-                            {events.map((event) => (
-                                <li key={event.id} className="py-3">
-                                    <Link
-                                        href={eventShow(event.id)}
-                                        className="hover:text-[var(--tl-primary)]"
-                                    >
-                                        {event.name}
-                                    </Link>
-                                    <p className="text-sm text-[var(--tl-faded)]">
-                                        {formatDate(event.date_start)}
-                                        <span className="mx-2 text-[var(--tl-dark)]">
-                                            –
-                                        </span>
-                                        {formatDate(event.date_end)}
-                                    </p>
-                                </li>
-                            ))}
-                        </Panel>
-                    )}
-                </main>
-            </div>
-        </>
+                                {club.name}
+                            </Link>
+                            <p className="text-sm text-[var(--tl-faded)]">
+                                {club.admin_names.length > 0
+                                    ? club.admin_names.join(', ')
+                                    : 'No club admin'}
+                            </p>
+                        </li>
+                    ))}
+                </Panel>
+            )}
+            {tab === 'Events' && (
+                <Panel title="Events">
+                    {events.map((event) => (
+                        <li key={event.id} className="py-3">
+                            <Link
+                                href={eventShow(event.id)}
+                                className="hover:text-[var(--tl-primary)]"
+                            >
+                                {event.name}
+                            </Link>
+                            <p className="text-sm text-[var(--tl-faded)]">
+                                {formatDate(event.date_start)}
+                                <span className="mx-2 text-[var(--tl-dark)]">
+                                    –
+                                </span>
+                                {formatDate(event.date_end)}
+                            </p>
+                        </li>
+                    ))}
+                </Panel>
+            )}
+        </Page>
     );
 }
 

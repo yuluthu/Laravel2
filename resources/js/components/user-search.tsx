@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { PillButton } from '@/components/pill-button';
+import { raisedFieldClass } from '@/lib/field-styles';
 
 type SearchablePerson = { id: number; name: string };
 
@@ -58,7 +60,7 @@ export function UserSearch<T extends SearchablePerson>({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={placeholder}
                 aria-label={ariaLabel}
-                className="h-10 w-full rounded-xl border border-ink/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]"
+                className={`${raisedFieldClass} w-full`}
             />
             {matches.length === 0 ? (
                 <p className="mt-3 text-sm text-[var(--tl-faded)]">
@@ -77,8 +79,7 @@ export function UserSearch<T extends SearchablePerson>({
                                     <div className="min-w-0">
                                         {renderPerson(person)}
                                     </div>
-                                    <button
-                                        type="button"
+                                    <PillButton
                                         disabled={disabled}
                                         onClick={() =>
                                             warning === null
@@ -91,10 +92,11 @@ export function UserSearch<T extends SearchablePerson>({
                                                 ? undefined
                                                 : confirming === person.id
                                         }
-                                        className="h-9 shrink-0 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
+                                        small
+                                        className="shrink-0"
                                     >
                                         {actionLabel}
-                                    </button>
+                                    </PillButton>
                                 </div>
                                 {warning !== null &&
                                     confirming === person.id && (
@@ -106,26 +108,25 @@ export function UserSearch<T extends SearchablePerson>({
                                                 {warning}
                                             </p>
                                             <div className="mt-3 flex gap-2">
-                                                <button
-                                                    type="button"
+                                                <PillButton
                                                     disabled={disabled}
                                                     onClick={() => {
                                                         setConfirming(null);
                                                         onPick(person);
                                                     }}
-                                                    className="h-9 rounded-full bg-[var(--tl-primary)] px-4 font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
+                                                    small
                                                 >
                                                     {actionLabel} anyway
-                                                </button>
-                                                <button
-                                                    type="button"
+                                                </PillButton>
+                                                <PillButton
                                                     onClick={() =>
                                                         setConfirming(null)
                                                     }
-                                                    className="h-9 rounded-full border border-ink/15 px-4 text-[var(--tl-faded)] hover:text-ink"
+                                                    variant="outline"
+                                                    small
                                                 >
                                                     Cancel
-                                                </button>
+                                                </PillButton>
                                             </div>
                                         </div>
                                     )}
