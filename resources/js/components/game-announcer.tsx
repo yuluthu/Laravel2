@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { timeoutWarningSeconds } from '@/lib/card-timers';
 
@@ -88,6 +94,8 @@ function useAnnounce(
     }, [message, say]);
 }
 
+const neverChanges = () => () => {};
+
 /**
  * Reads game changes out to screen readers: the score, a timeout's key moments and the
  * timekeeper's release calls. Renders only a hidden live region.
@@ -131,6 +139,18 @@ export function GameAnnouncer({
     useAnnounce(score ? scoreMessage(score) : undefined, say);
     useAnnounce(timeoutMessage(timeout, timekeeper), say);
     useAnnounce(releaseCall, say);
+
+    // False on the server, which has no <body>, and for the browser's first render if it's taking
+    // over server HTML, so that the two match.
+    const inBrowser = useSyncExternalStore(
+        neverChanges,
+        () => true,
+        () => false,
+    );
+
+    if (!inBrowser) {
+        return null;
+    }
 
     // Always in the page, so screen readers are already listening when lines are added.
     // On <body>, outside the app, like the screen reader libraries put theirs.
