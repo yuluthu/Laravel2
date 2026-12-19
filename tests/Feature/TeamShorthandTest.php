@@ -23,7 +23,6 @@ class TeamShorthandTest extends TestCase
             ->assertJsonPath('shorthand_name', 'Soton');
         $team = Team::first();
 
-        $this->actingAs($admin)->getJson('/api/teams')->assertJsonPath('teams.0.shorthand_name', 'Soton');
         $this->actingAs($admin)->getJson("/api/clubs/{$club->id}")->assertJsonPath('teams.0.shorthand_name', 'Soton');
 
         // Cleared, it goes back to null so screen readers use the initials.

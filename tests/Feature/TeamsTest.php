@@ -39,18 +39,6 @@ class TeamsTest extends TestCase
         UserRole::create(['user_id' => $this->clubAdmin->id, 'role_id' => Role::CLUB_ADMIN, 'club_id' => $this->club->id]);
     }
 
-    public function test_the_list_holds_only_clubs_the_user_runs(): void
-    {
-        $this->getJson('/api/teams')->assertUnauthorized();
-
-        $this->actingAs(User::factory()->create())->getJson('/api/teams')->assertExactJson(['clubs' => [], 'teams' => []]);
-        $this->actingAs($this->clubAdmin)->getJson('/api/teams')
-            ->assertJsonPath('clubs.*.id', [$this->club->id])
-            ->assertJsonPath('teams.*.id', [$this->mine->id]);
-        $this->actingAs(User::factory()->withRole()->create())->getJson('/api/teams')
-            ->assertJsonPath('teams.*.id', [$this->mine->id, $this->theirs->id]);
-    }
-
     public function test_a_club_admin_creates_teams_for_their_own_club_only(): void
     {
         $this->actingAs($this->clubAdmin);

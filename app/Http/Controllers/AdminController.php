@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
@@ -102,11 +103,7 @@ class AdminController extends Controller
 
         // Stops the last way back in: a site admin cannot take the role off themselves.
         if ($user === (int) $request->user()->id && ! $data['is_admin']) {
-            return response()->json([
-                'errors' => [
-                    'is_admin' => ['You cannot remove your own site admin role.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['is_admin' => 'You cannot remove your own site admin role.']);
         }
 
         foreach ([Role::SITE_ADMIN => $data['is_admin'], Role::EVENT_ADMIN => $data['is_event_admin']] as $role => $on) {

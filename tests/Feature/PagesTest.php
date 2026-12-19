@@ -54,7 +54,6 @@ class PagesTest extends TestCase
     {
         return [
             ['/dashboard', 'dashboard'],
-            ['/teams', 'teams/index'],
             ['/settings/profile', 'settings/profile'],
             ['/settings/appearance', 'settings/appearance'],
             ['/settings/account', 'settings/account'],

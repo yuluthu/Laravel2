@@ -12,6 +12,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, api } from '@/api/client';
 import { AppHeader } from '@/components/app-header';
+import { ClubMark } from '@/components/club-mark';
 import { GameAnnouncer, spokenNames } from '@/components/game-announcer';
 import {
     clockMs,
@@ -22,6 +23,8 @@ import {
 } from '@/components/game-clock';
 import type { GameClockState } from '@/components/game-clock';
 import { GameOfficials } from '@/components/game-officials';
+import { PillButton } from '@/components/pill-button';
+import { Tabs } from '@/components/tabs';
 import { Spinner } from '@/components/ui/spinner';
 import {
     cancelledCards,
@@ -30,6 +33,8 @@ import {
     runningTimeout,
     timeoutWarningSeconds,
 } from '@/lib/card-timers';
+import { formatDate } from '@/lib/dates';
+import { fieldClass } from '@/lib/field-styles';
 import { flagMark } from '@/lib/flag-catch';
 import { releasePrompt } from '@/lib/release-prompts';
 import { show as eventShow } from '@/routes/events';
@@ -215,30 +220,6 @@ type Player = {
     team_id: number;
     shirt_number: number | null;
 };
-
-const fieldClass =
-    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
-
-const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-];
-
-function formatDate(value: string): string {
-    const [year, month, day] = value.split('-');
-
-    return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
-}
 
 function gameEventLabel(gameEvent: GameEvent): string {
     const team = ` · ${gameEvent.team_name}`;
@@ -1011,37 +992,15 @@ export default function EventGame({
                             </p>
                         )}
                     </div>
-                    <div
-                        className={`mt-8 flex gap-2 ${focusHidden}`}
-                        role="tablist"
-                    >
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === 'game'}
-                            onClick={() => setTab('game')}
-                            className={
-                                tab === 'game'
-                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                    : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                            }
-                        >
-                            Game
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === 'officials'}
-                            onClick={() => setTab('officials')}
-                            className={
-                                tab === 'officials'
-                                    ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                    : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                            }
-                        >
-                            Officials
-                        </button>
-                    </div>
+                    <Tabs
+                        tabs={[
+                            { name: 'game', label: 'Game' },
+                            { name: 'officials', label: 'Officials' },
+                        ]}
+                        selected={tab}
+                        onSelect={setTab}
+                        className={focusHidden}
+                    />
                     {tab === 'officials' && (
                         <GameOfficials eventId={eventId} gameId={gameId} />
                     )}
@@ -1236,13 +1195,12 @@ export default function EventGame({
                                             autoCapitalize="characters"
                                             className={`${fieldClass} w-32 text-center font-mono tracking-widest uppercase`}
                                         />
-                                        <button
+                                        <PillButton
                                             type="submit"
                                             disabled={code.trim() === ''}
-                                            className="inline-flex h-10 items-center justify-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                                         >
                                             Timekeep
-                                        </button>
+                                        </PillButton>
                                     </div>
                                     {codeError && (
                                         <p
@@ -1291,18 +1249,19 @@ export default function EventGame({
                                         </div>
                                     )}
                                     {recording && (
-                                        <button
-                                            type="button"
+                                        <PillButton
                                             // Removing it gives the team its timeout back.
                                             onClick={() =>
                                                 removeGameEvent(
                                                     timeout.timeout.id,
                                                 )
                                             }
-                                            className="mt-2 h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
+                                            variant="outline"
+                                            small
+                                            className="mt-2"
                                         >
                                             Cancel timeout
-                                        </button>
+                                        </PillButton>
                                     )}
                                 </div>
                             )}
@@ -1810,40 +1769,14 @@ function GameEventEditor({
                 </p>
             )}
             <div className="flex gap-2">
-                <button
-                    type="submit"
-                    disabled={saving}
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
-                >
+                <PillButton type="submit" disabled={saving} small>
                     {saving && <Spinner />}
                     Save
-                </button>
-                <button
-                    type="button"
-                    onClick={onCancel}
-                    className="inline-flex h-9 items-center justify-center rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
-                >
+                </PillButton>
+                <PillButton onClick={onCancel} variant="outline" small>
                     Cancel
-                </button>
+                </PillButton>
             </div>
         </form>
-    );
-}
-
-function ClubMark({ logo, name }: { logo: string | null; name: string }) {
-    if (logo) {
-        return (
-            <img
-                src={logo}
-                alt=""
-                className="size-16 rounded-2xl object-contain"
-            />
-        );
-    }
-
-    return (
-        <div className="grid size-16 place-items-center rounded-2xl bg-ink/10 text-lg font-semibold">
-            {name.slice(0, 1)}
-        </div>
     );
 }
