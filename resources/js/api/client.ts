@@ -20,7 +20,7 @@ function xsrfToken(): string {
 
 export async function api<T>(
     url: string,
-    options: { method?: string; body?: unknown } = {},
+    options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
     let method = options.method ?? 'GET';
     let body: BodyInit | undefined;
@@ -57,6 +57,7 @@ export async function api<T>(
         cache: 'no-store',
         headers,
         body,
+        signal: options.signal,
     });
 
     if (response.status === 422) {

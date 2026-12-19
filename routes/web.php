@@ -35,6 +35,7 @@ Route::get('clubs/{club}/teams', function (int $club) {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    Route::inertia('notifications', 'notifications')->name('notifications');
     Route::get('admin', function () {
         abort_unless(auth()->user()?->is_admin, 403);
 
