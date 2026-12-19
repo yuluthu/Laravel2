@@ -14,6 +14,8 @@ class Game extends Model
     /** No 0/O or 1/I, so a code read off paper can't be misread. */
     private const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+    protected $casts = ['attention' => 'array'];
+
     protected static function booted(): void
     {
         static::creating(function (Game $game) {

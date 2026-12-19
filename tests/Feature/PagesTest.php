@@ -54,6 +54,7 @@ class PagesTest extends TestCase
     {
         return [
             ['/dashboard', 'dashboard'],
+            ['/notifications', 'notifications'],
             ['/settings/profile', 'settings/profile'],
             ['/settings/appearance', 'settings/appearance'],
             ['/settings/account', 'settings/account'],

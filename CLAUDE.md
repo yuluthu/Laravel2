@@ -81,18 +81,29 @@ Non-admins can run a game's clock/score only after claiming it as timekeeper wit
 
 ### Live updates
 
-Any change to a game's clock or score calls `GamesController::broadcastGame()` after commit, which
-sends `App\Events\GameUpdated` (`ShouldBroadcastNow`, no queue) on public channels
+Any change to a game's clock or score calls `GamesController::gameChanged()` after commit, which adds
+a `game_changes` row (who changed it) and calls `broadcastGame()`. That sends `App\Events\GameUpdated` (`ShouldBroadcastNow`, no queue) on public channels
 `events.{eventId}` and `board`, with `toOthers()`. Broadcast failures are swallowed with `rescue()`
 so a down Reverb never fails a save. On the frontend `useEchoPublic` (`@laravel/echo-react`)
 listens; the game page reloads the full game on each update because the payload has the clock and
 score but not the event list.
 
+### Offline scoring
+
+The timekeeper's device is trusted when it loses its connection. Every press on the game page goes
+through one stored queue, `resources/js/lib/scoring.ts` (`createScoring`), shown at once and sent in
+order until it arrives. The device gives each event its id (`game_events.client_id`), which is the
+`id` the API returns. A change made offline carries `seen` (the last `game_changes` id it knew);
+`GamesController::authoriseScoring()` then goes by when it was made, and calls `flagGame()` when an
+admin should check the result: `games.attention` plus a `GameNeedsAttention` notification.
+`gameOutcome` exists in both PHP and TypeScript; keep them in sync. Design:
+`docs/superpowers/specs/2026-12-19-offline-scoring-design.md`.
+
 ### Accessibility is a feature
 
 The game page is used with screen readers: `components/game-announcer.tsx` drives an `aria-live`
 region with spoken team names (`spokenNames`, team shorthands). Buttons on the scoring screen stay
-enabled (only faded) while saving so they keep focus. Preserve these behaviours when editing.
+enabled while a change is being sent so they keep focus. Preserve these behaviours when editing.
 
 ## Deployment
 

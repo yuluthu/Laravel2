@@ -3,6 +3,7 @@ import { Trophy } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
+import { NotificationBell } from '@/components/notification-bell';
 import { dashboard, home, login, logout, register } from '@/routes';
 import { index as clubs } from '@/routes/clubs';
 import { index as events } from '@/routes/events';
@@ -70,6 +71,9 @@ export function AppHeader({
                         </nav>
                     </div>
                     <div className="ml-auto flex items-center gap-3">
+                        {signedIn && !focused && (
+                            <NotificationBell userId={auth.user.id} />
+                        )}
                         <nav className="hidden items-center gap-3 text-sm md:flex">
                             <AccountLinks
                                 signedIn={signedIn}

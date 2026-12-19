@@ -82,6 +82,8 @@ type Game = {
     flag_catch_team_id: number | null;
     // Only sent to admins, so they can write the day's codes down.
     timekeeper_code?: string;
+    // Only sent to admins: changes made offline were flagged and nobody has checked them yet.
+    needs_attention?: boolean;
     team_a: GameSide;
     team_b: GameSide;
 };
@@ -1672,6 +1674,11 @@ function GameTile({
                         className="block p-5 hover:bg-ink/5"
                     >
                         {/* Its own line above the second team, so it never covers a logo. */}
+                        {game.needs_attention && (
+                            <p className="mb-2 w-fit rounded-full border border-amber-300/50 px-3 py-0.5 text-xs font-semibold">
+                                Needs checking
+                            </p>
+                        )}
                         {game.timekeeper_code && (
                             <p className="-mt-2 mb-1 text-right text-xs text-[var(--tl-faded)]">
                                 Code{' '}
