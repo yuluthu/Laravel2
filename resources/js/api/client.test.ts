@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from './client';
+import { api, ApiError, keepTrying } from './client';
 import Query from './Query';
 
 const live = vi.hoisted(() => ({ socketId: undefined as string | undefined }));
@@ -136,5 +136,32 @@ describe('Query', () => {
         respond(500);
 
         await expect(Query('clubs')).rejects.toThrow('500');
+    });
+});
+
+describe('keepTrying', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('asks again until the request gets through', async () => {
+        fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        respond(502);
+        respond(200, { id: 5 });
+        const onLost = vi.fn();
+
+        const reply = keepTrying(() => api('/api/games/5'), onLost);
+        await vi.advanceTimersByTimeAsync(4_000);
+
+        expect(await reply).toEqual({ id: 5 });
+        expect(onLost).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up when the server refuses', async () => {
+        respond(404);
+
+        await expect(
+            keepTrying(() => api('/api/games/5'), vi.fn()),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });

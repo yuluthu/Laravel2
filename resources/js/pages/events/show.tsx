@@ -5,8 +5,13 @@ import { api } from '@/api/client';
 import { ClubMark } from '@/components/club-mark';
 import { EventOfficials } from '@/components/event-officials';
 import { FormError } from '@/components/form-error';
-import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
-import type { GameClockState, LiveClock } from '@/components/game-clock';
+import {
+    GameClock,
+    newestClock,
+    useLiveGames,
+    useReloadOnConnect,
+} from '@/components/game-clock';
+import type { GameClockState, LiveGame } from '@/components/game-clock';
 import InputError from '@/components/input-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
@@ -240,6 +245,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
 
         api<EventStats>(`/api/events/${eventId}/stats`).then(setStats);
     }, [tab, eventId]);
+
+    useReloadOnConnect(loadEvent);
 
     useEffect(() => {
         loadEvent();
@@ -794,10 +801,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 <GameTile
                                                     key={game.id}
                                                     game={game}
-                                                    clockSince={gamesLoadedAt}
-                                                    liveClock={
-                                                        liveGames[game.id]
-                                                    }
+                                                    loadedAt={gamesLoadedAt}
+                                                    live={liveGames[game.id]}
                                                     teams={teams}
                                                     pitches={event.pitches}
                                                     eventId={eventId}
@@ -1544,8 +1549,8 @@ function scoreText(score: number | null): string {
 
 function GameTile({
     game,
-    clockSince,
-    liveClock,
+    loadedAt,
+    live,
     teams,
     pitches,
     eventId,
@@ -1554,8 +1559,8 @@ function GameTile({
     onRemoved,
 }: {
     game: Game;
-    clockSince: number;
-    liveClock: LiveClock | undefined;
+    loadedAt: number;
+    live: LiveGame | undefined;
     teams: SignedUpTeam[];
     pitches: number;
     eventId: number;
@@ -1566,7 +1571,9 @@ function GameTile({
     const [editingGame, setEditingGame] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
     const [removeError, setRemoveError] = useState<string | null>(null);
-    const shown = newestClock(game.clock, game.started, clockSince, liveClock);
+    const shown = newestClock(game.clock, game.started, loadedAt, live);
+    // A live update beats the last load only if it arrived after it.
+    const score = live && live.since > loadedAt ? live : game;
     const form = useForm({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
@@ -1688,18 +1695,18 @@ function GameTile({
                             </div>
                             <div className="shrink-0 text-center">
                                 <p className="text-3xl font-semibold tracking-tight">
-                                    {scoreText(game.team_a_score)}
+                                    {scoreText(score.team_a_score)}
                                     {flagMark(
                                         game.team_a.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                     <span className="mx-2 text-[var(--tl-dark)]">
                                         –
                                     </span>
-                                    {scoreText(game.team_b_score)}
+                                    {scoreText(score.team_b_score)}
                                     {flagMark(
                                         game.team_b.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                 </p>
                                 {shown.started && (
@@ -1733,12 +1740,12 @@ function GameTile({
                                 ·
                             </span>
                             Pitch {game.pitch}
-                            {game.finished && (
+                            {score.finished && (
                                 <span className="mx-2 text-[var(--tl-dark)]">
                                     ·
                                 </span>
                             )}
-                            {game.finished && 'Finished'}
+                            {score.finished && 'Finished'}
                         </p>
                     </Link>
                     {canEdit && (
