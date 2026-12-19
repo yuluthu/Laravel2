@@ -43,15 +43,18 @@ import { formatDate } from '@/lib/dates';
 import { fieldClass } from '@/lib/field-styles';
 import { flagMark } from '@/lib/flag-catch';
 import { releasePrompt } from '@/lib/release-prompts';
+import { errorMessage } from '@/lib/save-errors';
 import {
+    applyChange,
     changeRequest,
     createScoring,
     emptyScoring,
     gameEventPoints,
     gameOutcome,
+    heldChanges,
     teamScore,
 } from '@/lib/scoring';
-import type { Change, Credit, GameEvent } from '@/lib/scoring';
+import type { Change, Credit, GameEvent, Held } from '@/lib/scoring';
 import { show as eventShow } from '@/routes/events';
 
 type GameSide = {
@@ -220,7 +223,7 @@ export default function EventGame({
     const [timeoutsPerTeam, setTimeoutsPerTeam] = useState(1);
     const [loaded, setLoaded] = useState<Game | null>(null);
     const [players, setPlayers] = useState<Player[]>([]);
-    const [canEdit, setCanEdit] = useState(false);
+    const [canScore, setCanScore] = useState(false);
     const [canClaim, setCanClaim] = useState(false);
     // Admins only: the game's code, and who holds the game (null while it's free).
     const [timekeeper, setTimekeeper] = useState<{
@@ -232,7 +235,16 @@ export default function EventGame({
     const [loadedTarget, setLoadedTarget] = useState<number | null>(null);
     // Admins only: why this game should be checked; null for everyone else.
     const [attention, setAttention] = useState<string[] | null>(null);
+    // Admins only: what a device recorded offline after the game had finished, kept out of the game.
+    const [held, setHeld] = useState<Change[]>([]);
+    const [lastHeld, setLastHeld] = useState(0);
+    // This user's own changes were put aside like that.
+    const [sentToAdmins, setSentToAdmins] = useState(false);
+    // An admin is looking at the game as it would be with the held changes.
+    const [reopened, setReopened] = useState(false);
     const [pageError, setPageError] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [adminError, setAdminError] = useState<string | null>(null);
     // A flag catch or timeout waiting for its second press, as "teamId-type". It waits
     // until answered; a timeout's is also dropped when play resumes.
     const [confirming, setConfirming] = useState<string | null>(null);
@@ -287,13 +299,28 @@ export default function EventGame({
         },
         setPageError,
     );
-    const gameEvents = scoring.events;
+    const draft = reopened && held.length > 0;
+    const gameEvents = draft
+        ? held.reduce(applyChange, scoring.events)
+        : scoring.events;
+    const heldClock = held.findLast((change) => change.kind === 'clock')?.clock;
+    const shownClock =
+        draft && heldClock
+            ? {
+                  running: false,
+                  minute: Math.floor(heldClock.elapsed / 60_000),
+                  second: Math.floor(heldClock.elapsed / 1000) % 60,
+                  runSeconds: Math.floor(heldClock.run / 1000),
+              }
+            : scoring;
+    // A reopened game is only for looking at: the buttons change the real one.
+    const canEdit = canScore && !draft;
     const outcome = gameOutcome(gameEvents);
     const game = loaded && {
         ...loaded,
-        finished: scoring.ahead ? outcome.finished : loaded.finished,
+        finished: scoring.ahead || draft ? outcome.finished : loaded.finished,
     };
-    const targetScore = scoring.ahead ? outcome.target : loadedTarget;
+    const targetScore = scoring.ahead || draft ? outcome.target : loadedTarget;
     // The last press that changed the events, to leave out the second half of a double tap.
     const pressedAt = useRef(0);
 
@@ -324,22 +351,40 @@ export default function EventGame({
             canClaim: boolean;
             timekeeper: { code: string; name: string | null } | null;
             attention: string[] | null;
+            held: Held[] | null;
+            sentToAdmins: boolean;
             lastChange: number;
             gameEvents: GameEvent[];
             players: Player[];
         }>(url).then((data) => {
+            // Replies can arrive in the wrong order: leave a newer one alone.
+            if (
+                !scoring.load(
+                    data.game.clock,
+                    data.gameEvents,
+                    data.lastChange,
+                    askedAt,
+                )
+            ) {
+                return data;
+            }
+
+            const { team_a, team_b } = data.game;
             setEventName(data.event.name);
             setTimeoutsPerTeam(data.event.timeouts);
             setLoaded(data.game);
-            scoring.load(
-                data.game.clock,
-                data.gameEvents,
-                data.lastChange,
-                askedAt,
+            setHeld(
+                heldChanges(
+                    data.held ?? [],
+                    { [team_a.id]: team_a.name, [team_b.id]: team_b.name },
+                    Date.now(),
+                ),
             );
+            setLastHeld(data.held?.at(-1)?.held_id ?? 0);
+            setSentToAdmins(data.sentToAdmins);
             setLoadedTarget(data.targetScore);
             setAttention(data.attention);
-            setCanEdit(data.canEdit);
+            setCanScore(data.canEdit);
             setCanClaim(data.canClaim);
             setTimekeeper(data.timekeeper);
             setPlayers(data.players);
@@ -359,7 +404,13 @@ export default function EventGame({
     useReloadOnConnect(loadGame);
 
     useEffect(() => {
-        loadGame();
+        loadGame().catch((error: unknown) =>
+            setLoadError(
+                error instanceof ApiError && error.status === 404
+                    ? 'This game could not be found.'
+                    : 'This game could not be loaded. Please refresh the page.',
+            ),
+        );
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [eventId, gameId]);
 
@@ -451,15 +502,51 @@ export default function EventGame({
         }
     }
 
-    async function unlockGame() {
-        await api(`${url}/timekeeper`, { method: 'DELETE' });
-        await loadGame();
+    /** Something an admin pressed above the game: what went wrong is shown there too. */
+    async function adminAction(action: () => Promise<unknown>) {
+        setAdminError(null);
+
+        try {
+            await action();
+        } catch (error) {
+            setAdminError(
+                errorMessage(
+                    error,
+                    'That did not work. Check your connection and try again.',
+                ),
+            );
+        }
     }
 
-    async function markChecked() {
-        await api(`${url}/attention`, { method: 'DELETE' });
-        setAttention([]);
-    }
+    const unlockGame = () =>
+        adminAction(async () => {
+            await api(`${url}/timekeeper`, { method: 'DELETE' });
+            await loadGame();
+        });
+
+    const markChecked = () =>
+        adminAction(async () => {
+            await api(`${url}/attention`, { method: 'DELETE' });
+            setAttention([]);
+        });
+
+    const reopenGame = () =>
+        adminAction(async () => {
+            // More may have arrived since the page was loaded.
+            await loadGame();
+            setReopened(true);
+        });
+
+    const acceptHeldChanges = () =>
+        adminAction(async () => {
+            setReopened(false);
+            await scoring.adopt(held);
+            await api(`${url}/attention`, {
+                method: 'DELETE',
+                body: { used: lastHeld },
+            });
+            await loadGame();
+        });
 
     const [date, time] = (game?.start_time ?? 'T').split('T');
     const recording = canEdit && game !== null && !game.finished;
@@ -674,7 +761,7 @@ export default function EventGame({
     }
 
     // Card timers use run time, so taking time off the game clock can't bring a card back.
-    const runSeconds = scoring.runSeconds;
+    const runSeconds = shownClock.runSeconds;
     const endedByScore = cancelledCards(
         gameEvents,
         (item) => (gameEventPoints[item.type as GameEvent['type']] ?? 0) > 0,
@@ -937,24 +1024,75 @@ export default function EventGame({
                             </p>
                         )}
                     </div>
-                    {attention && attention.length > 0 && (
+                    {((attention && attention.length > 0) ||
+                        held.length > 0) && (
                         <section className="mt-6 rounded-2xl border border-amber-300/50 p-5">
                             <h2 className="font-semibold">
-                                This game needs checking
+                                {draft
+                                    ? 'Reopened: only admins can see this'
+                                    : attention && attention.length > 0
+                                      ? 'This game needs checking'
+                                      : 'Scored offline after the end'}
                             </h2>
-                            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-                                {attention.map((reason) => (
-                                    <li key={reason}>{reason}</li>
-                                ))}
-                            </ul>
-                            <PillButton
-                                onClick={markChecked}
-                                small
-                                className="mt-3"
-                            >
-                                Mark as checked
-                            </PillButton>
+                            {draft ? (
+                                <p className="mt-2 text-sm" role="status">
+                                    The score, clock and events below include
+                                    what was sent by the device that was
+                                    offline. Everyone else still sees the
+                                    finished game.
+                                </p>
+                            ) : (
+                                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                                    {attention?.map((reason) => (
+                                        <li key={reason}>{reason}</li>
+                                    ))}
+                                </ul>
+                            )}
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                {draft && (
+                                    <PillButton
+                                        onClick={acceptHeldChanges}
+                                        small
+                                    >
+                                        Use this version for everyone
+                                    </PillButton>
+                                )}
+                                {held.length > 0 && (
+                                    <PillButton
+                                        onClick={
+                                            draft
+                                                ? () => setReopened(false)
+                                                : reopenGame
+                                        }
+                                        variant={draft ? 'outline' : undefined}
+                                        small
+                                    >
+                                        {draft
+                                            ? 'Back to the finished game'
+                                            : 'Reopen game'}
+                                    </PillButton>
+                                )}
+                                {!draft &&
+                                    attention &&
+                                    attention.length > 0 && (
+                                        <PillButton
+                                            onClick={markChecked}
+                                            variant="outline"
+                                            small
+                                        >
+                                            Mark as checked
+                                        </PillButton>
+                                    )}
+                            </div>
                         </section>
+                    )}
+                    {(adminError ?? (game === null && loadError)) && (
+                        <p
+                            role="alert"
+                            className="mt-6 rounded-xl border border-red-300/40 px-4 py-2 text-center text-sm text-red-200"
+                        >
+                            {adminError ?? loadError}
+                        </p>
                     )}
                     <Tabs
                         tabs={[
@@ -1022,9 +1160,12 @@ export default function EventGame({
                                     ? !bigClockInView
                                     : game.started) && (
                                     <div
-                                        className={`mt-1 flex items-center justify-center gap-3 text-lg font-semibold tabular-nums ${recording ? 'sm:hidden' : ''} ${scoring.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
+                                        className={`mt-1 flex items-center justify-center gap-3 text-lg font-semibold tabular-nums ${recording ? 'sm:hidden' : ''} ${shownClock.running ? 'text-[var(--tl-primary)]' : 'text-[var(--tl-faded)]'}`}
                                     >
-                                        {clock(scoring.minute, scoring.second)}
+                                        {clock(
+                                            shownClock.minute,
+                                            shownClock.second,
+                                        )}
                                         {/* The timekeeper can pause/resume without scrolling back up. */}
                                         {recording &&
                                             playPauseButton('size-11')}
@@ -1138,12 +1279,24 @@ export default function EventGame({
                                 waiting={scoring.waiting}
                                 offline={scoring.offline}
                                 refused={scoring.refused}
-                                added={scoring.added}
+                                // With nothing of theirs counted, there is nothing to have counted twice.
+                                added={sentToAdmins ? [] : scoring.added}
                                 gameEvents={gameEvents}
                                 onRetry={scoring.retry}
                                 onDiscard={scoring.discard}
                                 onDismissAdded={scoring.dismissAdded}
                             />
+                            {sentToAdmins && (
+                                <p
+                                    role="status"
+                                    className="mx-6 mt-4 rounded-xl border border-amber-300/50 px-4 py-3 text-center text-sm"
+                                >
+                                    This game was finished on another screen
+                                    while you were offline. What you recorded
+                                    offline was kept and sent to the event
+                                    admins, who can reopen the game.
+                                </p>
+                            )}
                             {canClaim && (
                                 <form
                                     onSubmit={claimGame}

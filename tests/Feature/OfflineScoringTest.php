@@ -8,7 +8,9 @@ use App\Models\Role;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\UserRole;
+use App\Notifications\GameNeedsAttention;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class OfflineScoringTest extends TestCase
@@ -157,16 +159,106 @@ class OfflineScoringTest extends TestCase
         $this->assertSame(1, $this->siteAdmin->notifications()->count());
     }
 
-    public function test_an_offline_goal_counts_after_someone_else_finished_the_game(): void
+    /** Someone finishes the game at 25:00 while Sam's device, which last saw the returned change, is offline. */
+    private function finishWhileSamIsOffline(): int
     {
+        $this->putJson($this->url('/clock'), ['elapsed' => 0, 'run' => 0, 'running' => true])->assertNoContent();
         $seen = $this->load()['lastChange'];
         $this->record($this->siteAdmin, ['type' => 'flag_catch', 'minute' => 25])->assertCreated();
-        $this->record($this->sam)->assertUnprocessable();
+        $this->putJson($this->url('/clock'), ['elapsed' => 25 * self::MINUTE, 'run' => 25 * self::MINUTE, 'running' => false])->assertNoContent();
 
-        $this->record($this->sam, ['client_id' => $this->deviceId(1), 'seen' => $seen])->assertCreated();
+        return $seen;
+    }
 
-        $this->assertCount(2, $this->load()['gameEvents']);
+    public function test_changes_from_a_device_that_missed_the_end_are_held_for_the_admins(): void
+    {
+        $late = ['seen' => $this->finishWhileSamIsOffline(), 'playing' => true];
+        $finished = $this->load();
+
+        $this->record($this->sam, $late + ['client_id' => $this->deviceId(1), 'run_second' => 600, 'ago' => self::MINUTE])->assertAccepted();
+        // The rest of what it made offline belongs with it, whatever the device thought by then.
+        $this->patchJson($this->url('/events/'.$this->deviceId(1)), ['shirt_number' => 9, 'seen' => $late['seen'], 'playing' => false])->assertAccepted();
+        $this->putJson($this->url('/clock'), $late + ['elapsed' => 10 * self::MINUTE, 'run' => 10 * self::MINUTE, 'running' => true])->assertAccepted();
+
+        $sam = $this->load();
+        $this->assertSame([$finished['game'], $finished['gameEvents'], $finished['lastChange']], [$sam['game'], $sam['gameEvents'], $sam['lastChange']]);
+        $this->assertNull($sam['held']);
+        $this->assertTrue($sam['sentToAdmins']);
+
+        $this->app['auth']->forgetGuards();
+        $guest = $this->getJson($this->url())->json();
+        $this->assertNull($guest['held']);
+        $this->assertFalse($guest['sentToAdmins']);
+
+        $held = $this->load($this->eventAdmin)['held'];
+        $this->assertSame(['record', 'edit', 'clock'], array_column($held, 'kind'));
+        $this->assertSame([$this->deviceId(1), self::MINUTE], [$held[0]['client_id'], $held[0]['ago']]);
+        $this->assertSame([$this->deviceId(1), 9], [$held[1]['id'], $held[1]['shirt_number']]);
+        $this->assertSame(10 * self::MINUTE, $held[2]['elapsed']);
         $this->assertCount(1, $this->flags());
+        $this->assertStringContainsString('Reopen the game', $this->flags()[0]);
+        $this->assertSame(1, $this->eventAdmin->notifications()->count());
+    }
+
+    public function test_a_late_clock_from_the_same_account_does_not_restart_a_finished_game(): void
+    {
+        $seen = $this->finishWhileSamIsOffline();
+
+        $this->actingAs($this->siteAdmin)->putJson($this->url('/clock'), ['elapsed' => 0, 'run' => 0, 'running' => true, 'ago' => self::MINUTE, 'seen' => $seen, 'playing' => true])->assertAccepted();
+
+        $this->assertSame(['elapsed' => 25 * self::MINUTE, 'running' => false, 'run' => 25 * self::MINUTE], $this->load()['game']['clock']);
+    }
+
+    public function test_a_device_that_finishes_the_game_itself_has_nothing_held(): void
+    {
+        $catch = ['type' => 'flag_catch', 'minute' => 25, 'client_id' => $this->deviceId(1), 'seen' => 99, 'playing' => true];
+        $this->record($this->sam, $catch)->assertCreated();
+
+        // Sent again because its reply was lost, then the pause and the credit that follow the catch.
+        $this->record($this->sam, $catch)->assertCreated();
+        $this->putJson($this->url('/clock'), ['elapsed' => 25 * self::MINUTE, 'run' => 25 * self::MINUTE, 'running' => false, 'seen' => 99, 'playing' => false])->assertNoContent();
+        $this->patchJson($this->url('/events/'.$this->deviceId(1)), ['shirt_number' => 9, 'seen' => 99, 'playing' => false])->assertOk();
+
+        $this->assertFalse($this->load()['sentToAdmins']);
+        $this->assertSame([], $this->load($this->siteAdmin)['held']);
+        $this->assertSame([], $this->flags());
+    }
+
+    public function test_an_admin_can_use_the_held_changes(): void
+    {
+        $late = ['seen' => $this->finishWhileSamIsOffline(), 'playing' => true, 'client_id' => $this->deviceId(1)];
+        $this->record($this->sam, $late)->assertAccepted();
+
+        // Checked, but the original is kept: they can still be reopened.
+        $this->actingAs($this->eventAdmin)->deleteJson($this->url('/attention'))->assertNoContent();
+        $this->assertCount(1, $this->load($this->eventAdmin)['held']);
+
+        // The admin's page sends them as its own, trusted like any change made offline.
+        $this->record($this->eventAdmin, ['client_id' => $this->deviceId(1), 'seen' => $this->load($this->eventAdmin)['lastChange']])->assertCreated();
+        $used = ['used' => $this->load($this->eventAdmin)['held'][0]['held_id']];
+        // One more arrives before the admin's page says it's done: they haven't seen it, so it stays.
+        $this->record($this->sam, ['client_id' => $this->deviceId(2)] + $late)->assertAccepted();
+        $this->actingAs($this->sam)->deleteJson($this->url('/attention'), $used)->assertForbidden();
+        $this->actingAs($this->eventAdmin)->deleteJson($this->url('/attention'), $used)->assertNoContent();
+
+        $this->assertContains($this->deviceId(1), array_column($this->load()['gameEvents'], 'id'));
+        $this->assertSame([$this->deviceId(2)], array_column($this->load($this->eventAdmin)['held'], 'client_id'));
+    }
+
+    public function test_deleting_a_game_takes_everything_about_it_with_it(): void
+    {
+        $other = Game::forceCreate(['event_id' => (string) $this->event->id, 'team_a_id' => $this->home->id, 'team_b_id' => $this->away->id, 'start_time' => now()]);
+        $this->actingAs($this->siteAdmin)->postJson("/api/events/{$this->event->id}/games/{$other->id}/events", ['type' => 'goal', 'team_id' => $this->home->id, 'minute' => 5, 'second' => 0])->assertCreated();
+        $this->eventAdmin->notify(new GameNeedsAttention($this->event->id, $other->id, 'Home v Away', 'Check it.'));
+        $this->record($this->sam, ['client_id' => $this->deviceId(1), 'seen' => $this->finishWhileSamIsOffline(), 'playing' => true])->assertAccepted();
+
+        $this->actingAs($this->siteAdmin)->deleteJson($this->url())->assertNoContent();
+
+        foreach (['game_events', 'game_changes'] as $table) {
+            $this->assertSame([$other->id], DB::table($table)->distinct()->pluck('game_id')->all(), $table);
+        }
+        $this->assertDatabaseEmpty('held_changes');
+        $this->assertSame([$other->id], $this->eventAdmin->notifications()->get()->pluck('data.game_id')->all());
     }
 
     public function test_an_offline_flag_catch_replaces_the_other_one(): void

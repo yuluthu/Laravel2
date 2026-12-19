@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\EventRoster;
+use App\Models\Game;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -63,6 +65,19 @@ class SettingsTest extends TestCase
         $this->delete('/settings/profile', ['password' => 'password'])->assertRedirect('/');
         $this->assertModelMissing($this->user);
         $this->assertGuest();
+    }
+
+    public function test_deleting_the_account_frees_its_shirt_number_and_its_games(): void
+    {
+        $roster = EventRoster::forceCreate(['event_id' => 1, 'team_id' => 1, 'user_id' => $this->user->id, 'shirt_number' => 7]);
+        $others = EventRoster::forceCreate(['event_id' => 1, 'team_id' => 1, 'user_id' => $this->user->id + 1, 'shirt_number' => 8]);
+        $game = Game::forceCreate(['event_id' => '1', 'team_a_id' => 1, 'team_b_id' => 2, 'start_time' => now(), 'timekeeper_id' => $this->user->id]);
+
+        $this->delete('/settings/profile', ['password' => 'password'])->assertRedirect('/');
+
+        $this->assertModelMissing($roster);
+        $this->assertModelExists($others);
+        $this->assertNull($game->fresh()->timekeeper_id);
     }
 
     public function test_the_security_page_asks_for_the_password_first(): void

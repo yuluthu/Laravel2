@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { clockMs } from '@/components/game-clock';
-import { changeRequest, createScoring, gameOutcome } from './scoring';
-import type { Change, GameEvent, Offline, Scoring } from './scoring';
+import {
+    applyChange,
+    changeRequest,
+    createScoring,
+    gameOutcome,
+    heldChanges,
+} from './scoring';
+import type { Change, GameEvent, Held, Offline, Scoring } from './scoring';
 
 const stopped = { elapsed: 0, running: false, run: 0 };
 const lost = new TypeError('Failed to fetch');
@@ -239,6 +245,106 @@ describe('scoring with a signal', () => {
     });
 });
 
+describe('copies that arrive in the wrong order', () => {
+    it('keeps the one asked for last', () => {
+        const { scoring, shown } = setUp();
+
+        expect(
+            scoring.load(stopped, [event(), event({ id: 6 })], 2, 2_000),
+        ).toBe(true);
+        expect(scoring.load(stopped, [event()], 1, 1_000)).toBe(false);
+
+        expect(ids(shown())).toEqual([5, 6]);
+    });
+});
+
+describe('changes held for the admins', () => {
+    const teams = { [home]: 'Home', [away]: 'Away' };
+    const record: Held = {
+        kind: 'record',
+        held_id: 2,
+        ago: 60_000,
+        client_id: 77,
+        type: 'goal',
+        team_id: away,
+        card: null,
+        minute: 12,
+        second: 30,
+        run_second: 700,
+    };
+
+    it('end with the clock stopped at the last time the device gave', () => {
+        const clock: Held = {
+            kind: 'clock',
+            held_id: 1,
+            ago: 90_000,
+            elapsed: 600_000,
+            run: 600_000,
+            running: true,
+        };
+        const now = Date.now();
+
+        expect(heldChanges([clock, record], teams, now)).toMatchObject([
+            {
+                kind: 'record',
+                at: now - 60_000,
+                event: { id: 77, team_name: 'Away', minute: 12 },
+            },
+            {
+                kind: 'clock',
+                clock: { elapsed: 750_000, run: 700_000, running: false },
+            },
+        ]);
+        expect(heldChanges([clock], teams, now)).toMatchObject([
+            {
+                kind: 'clock',
+                clock: { elapsed: 600_000, run: 600_000, running: false },
+            },
+        ]);
+        expect(
+            heldChanges(
+                [{ kind: 'remove', held_id: 3, ago: 0, id: 5 }],
+                teams,
+                now,
+            ),
+        ).toEqual([{ kind: 'remove', at: now, id: 5 }]);
+    });
+
+    it('are sent by an admin as trusted, without counting as offline', async () => {
+        const { scoring, shown } = setUp();
+        scoring.load(stopped, [event()], 8, Date.now());
+
+        await scoring.adopt(heldChanges([record], teams, Date.now()));
+
+        expect(shown().offline).toBe(false);
+        expect(ids(shown())).toEqual([5, 77]);
+        expect(
+            send.mock.calls.map(([change, offline]) => [
+                change.kind,
+                changeRequest(change, offline).body.seen,
+            ]),
+        ).toEqual([
+            ['record', 8],
+            ['clock', 8],
+        ]);
+    });
+
+    it('replace a flag catch with their own', () => {
+        const [caught] = heldChanges(
+            [{ ...record, type: 'flag_catch' }],
+            teams,
+            Date.now(),
+        );
+
+        expect(
+            applyChange(
+                [event(), event({ id: 6, type: 'flag_catch' })],
+                caught,
+            ).map((item) => item.id),
+        ).toEqual([5, 77]);
+    });
+});
+
 describe('scoring without a signal', () => {
     it.each([
         ['the connection drops', lost],
@@ -384,6 +490,27 @@ describe('scoring without a signal', () => {
         expect(ids(shown())).toEqual([id]);
         expect(stored).toBeNull();
         expect(shown().refused).toBeNull();
+    });
+});
+
+describe('what a change says about the game', () => {
+    it('is whether it was still being played on this device', () => {
+        const { scoring } = setUp();
+        send.mockRejectedValue(lost);
+
+        scoring.start();
+        scoring.record({ ...goal, type: 'flag_catch' });
+
+        // The catch ends the game, which then pauses the clock.
+        const { changes } = JSON.parse(stored!) as { changes: Change[] };
+        expect(changes.map(({ kind, playing }) => [kind, playing])).toEqual([
+            ['clock', true],
+            ['record', true],
+            ['clock', false],
+        ]);
+        expect(
+            changeRequest(changes[0], { seen: 3, known: [] }).body,
+        ).toMatchObject({ seen: 3, playing: true });
     });
 });
 

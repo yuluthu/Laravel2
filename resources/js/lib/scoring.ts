@@ -33,10 +33,28 @@ export type Credit = Pick<
 type ClockReading = { clock: GameClockState; since: number };
 
 /** Something the scorer did, at a client time, that the server doesn't have yet. */
-export type Change = { at: number } & (
+export type Change = {
+    at: number;
+    // Whether the game was still going on this device's screen.
+    playing?: boolean;
+    // For a change an admin sends for another device: trusted as if made offline after this game change.
+    seen?: number;
+} & (
     | { kind: 'clock'; clock: GameClockState }
     | { kind: 'record'; event: GameEvent }
     | { kind: 'edit'; id: number; credit: Credit }
+    | { kind: 'release'; id: number; released_second: number }
+    | { kind: 'remove'; id: number }
+);
+
+/** A change the server put aside, as it sends it to admins: how long ago it was made, and what was sent. */
+export type Held = { held_id: number; ago: number } & (
+    | ({ kind: 'clock' } & GameClockState)
+    | ({ kind: 'record'; client_id: number } & Pick<
+          GameEvent,
+          'type' | 'team_id' | 'card' | 'minute' | 'second' | 'run_second'
+      >)
+    | ({ kind: 'edit'; id: number } & Credit)
     | { kind: 'release'; id: number; released_second: number }
     | { kind: 'remove'; id: number }
 );
@@ -125,15 +143,25 @@ export function gameOutcome(events: GameEvent[]): {
     };
 }
 
-function applyChange(events: GameEvent[], change: Change): GameEvent[] {
+export function applyChange(events: GameEvent[], change: Change): GameEvent[] {
     switch (change.kind) {
         case 'clock':
             return events;
         case 'record':
             // The server may have it already, with only its reply lost.
-            return events.some((event) => event.id === change.event.id)
-                ? events
-                : [...events, change.event];
+            if (events.some((event) => event.id === change.event.id)) {
+                return events;
+            }
+
+            return [
+                // The flag is only caught once: like the server, the one sent takes the other's place.
+                ...events.filter(
+                    (event) =>
+                        change.event.type !== 'flag_catch' ||
+                        event.type !== 'flag_catch',
+                ),
+                change.event,
+            ];
         case 'edit':
             return events.map((event) =>
                 event.id === change.id ? { ...event, ...change.credit } : event,
@@ -149,6 +177,100 @@ function applyChange(events: GameEvent[], change: Change): GameEvent[] {
     }
 }
 
+/**
+ * The held changes as this device's own, to show or send. They end with the clock stopped at the
+ * last time the other device gave, as nobody has been running it since.
+ */
+export function heldChanges(
+    held: Held[],
+    teamNames: Record<number, string>,
+    now: number,
+): Change[] {
+    const changes = held.flatMap((item): Change[] => {
+        const at = now - item.ago;
+
+        switch (item.kind) {
+            case 'clock':
+                return [];
+            case 'record': {
+                const { client_id, type, team_id, card } = item;
+                const { minute, second, run_second } = item;
+
+                return [
+                    {
+                        kind: 'record',
+                        at,
+                        event: {
+                            id: client_id,
+                            type,
+                            team_id,
+                            team_name: teamNames[team_id],
+                            player_id: null,
+                            player_name: null,
+                            shirt_number: null,
+                            reason: null,
+                            run_second,
+                            released_second: null,
+                            card: card ?? null,
+                            minute,
+                            second,
+                            recorded_at: new Date(at).toISOString(),
+                        },
+                    },
+                ];
+            }
+            case 'edit': {
+                const { player_id, shirt_number, player_name, reason } = item;
+
+                return [
+                    {
+                        kind: 'edit',
+                        at,
+                        id: item.id,
+                        credit: {
+                            player_id,
+                            shirt_number,
+                            player_name,
+                            reason,
+                        },
+                    },
+                ];
+            }
+            case 'release':
+                return [
+                    {
+                        kind: 'release',
+                        at,
+                        id: item.id,
+                        released_second: item.released_second,
+                    },
+                ];
+            case 'remove':
+                return [{ kind: 'remove', at, id: item.id }];
+        }
+    });
+    const last = held.findLast(
+        (item) => item.kind === 'clock' || item.kind === 'record',
+    );
+
+    if (last?.kind === 'clock' || last?.kind === 'record') {
+        changes.push({
+            kind: 'clock',
+            at: now - last.ago,
+            clock:
+                last.kind === 'clock'
+                    ? { elapsed: last.elapsed, run: last.run, running: false }
+                    : {
+                          elapsed: (last.minute * 60 + last.second) * 1000,
+                          run: last.run_second * 1000,
+                          running: false,
+                      },
+        });
+    }
+
+    return changes;
+}
+
 // The server takes changes up to 30 days old.
 const maxAgoMs = 30 * 24 * 60 * 60 * 1000;
 
@@ -157,11 +279,15 @@ export function changeRequest(
     change: Change,
     offline: Offline | null,
 ): { method: string; path: string; body: Record<string, unknown> } {
+    const seen = offline?.seen ?? change.seen;
     const stamp = {
         // How long ago, not when: this device's clock may be wrong.
         ago: Math.min(maxAgoMs, Math.max(0, Date.now() - change.at)),
         // Only on changes made offline: it asks the server to trust them over what it has.
-        ...(offline && { seen: offline.seen }),
+        ...(seen !== undefined && { seen }),
+        // Lets the server tell that the game finished without this device knowing.
+        ...(offline &&
+            change.playing !== undefined && { playing: change.playing }),
     };
 
     switch (change.kind) {
@@ -232,6 +358,8 @@ export function createScoring({
     let seen = 0;
     // When a change last arrived: a copy asked for before then is older than the screen.
     let arrivedAt = 0;
+    // When the server's copy was asked for.
+    let copiedAt = 0;
     let changes: Change[] = [];
     // Something has arrived since the last copy.
     let arrivedSince = false;
@@ -380,7 +508,10 @@ export function createScoring({
     }
 
     function add(change: Change) {
-        changes = [...changes, change];
+        changes = [
+            ...changes,
+            { ...change, playing: !gameOutcome(shown().events).finished },
+        ];
 
         if (offline && change.kind === 'record') {
             offline.known.push(change.event.id);
@@ -449,16 +580,22 @@ export function createScoring({
                 }
             };
         },
-        /** Take the server's copy, from a request made at askedAt. */
+        /** Take the server's copy, from a request made at askedAt. False if a newer copy is already here. */
         load: (
             clock: GameClockState,
             events: GameEvent[],
             lastChange: number,
             askedAt: number,
-        ) => {
-            if (askedAt < arrivedAt) {
-                return;
+        ): boolean => {
+            if (askedAt < copiedAt) {
+                return false;
             }
+
+            if (askedAt < arrivedAt) {
+                return true;
+            }
+
+            copiedAt = askedAt;
 
             server = { clock: { clock, since: Date.now() }, events };
             seen = lastChange;
@@ -474,6 +611,14 @@ export function createScoring({
             }
 
             changed();
+
+            return true;
+        },
+        /** Sends what another device recorded, trusted over what the server has. Done when it has arrived. */
+        adopt: async (held: Change[]) => {
+            changes = [...changes, ...held.map((item) => ({ ...item, seen }))];
+            changed();
+            await flush();
         },
         /** Records an event at the clock's time and gives its id. The one that ends the game stops the clock. */
         record: (

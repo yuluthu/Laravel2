@@ -54,5 +54,12 @@ jobs:
       - name: Build Assets
         run: npm run build
 
+      # After the build, which generates the route helpers the types need.
+      - name: Check Types
+        run: npm run types:check
+
+      - name: JavaScript Tests
+        run: npm test
+
       - name: Tests
         run: ./vendor/bin/phpunit

@@ -25,6 +25,11 @@ timekeeper's device keeps scoring, and what it recorded counts when it reconnect
 - A change made offline also carries `seen`: the last row of `game_changes` that device knew about. With
   it, the server skips the rules that depend on what happened meanwhile (game finished, flag already
   caught, no timeouts left, event removed). A device's flag catch replaces another: there is only one.
+- If someone else finished the game while the device was offline, nothing it made offline is put in the
+  game. The changes are kept in `held_changes` and everyone goes on seeing the finished game. The device
+  says whether the game was still going on its screen (`playing`), so a game it finished itself isn't held.
+- Admins can press "Reopen game" to see the score, clock and events with the held changes in, on their own
+  screen only. "Use this version for everyone" sends them as the admin's own trusted changes.
 - The two-hour limit goes by when the change was made. A dishonest timekeeper could fake that time;
   accepted, because the game is flagged.
 - Always checked: that the person runs this game.
@@ -33,8 +38,9 @@ timekeeper's device keeps scoring, and what it recorded counts when it reconnect
 
 A game is flagged, with the reason, when changes made offline
 1. arrive after someone else changed the game,
-2. arrive after the two-hour limit, or
-3. are refused because that person no longer runs the game (only for someone who did run it).
+2. arrive after someone else finished it, so they are held,
+3. arrive after the two-hour limit, or
+4. are refused because that person no longer runs the game (only for someone who did run it).
 
 A short drop in signal with nothing to check flags nothing. Each new reason sends an in-app notification
 to the event's admins (event admins for that event or all events; site admins if there are none). The
