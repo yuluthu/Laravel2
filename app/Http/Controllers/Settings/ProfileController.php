@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Models\EventRoster;
+use App\Models\Game;
 use App\Models\RefereeTest;
 use App\Models\UserRefereeTest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -78,7 +80,12 @@ class ProfileController extends Controller
 
         Auth::logout();
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            // Frees their shirt numbers, and lets someone else take over a game they were keeping.
+            EventRoster::where('user_id', $user->id)->delete();
+            Game::where('timekeeper_id', $user->id)->update(['timekeeper_id' => null]);
+            $user->delete();
+        });
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

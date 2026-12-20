@@ -96,6 +96,8 @@ order until it arrives. The device gives each event its id (`game_events.client_
 `id` the API returns. A change made offline carries `seen` (the last `game_changes` id it knew);
 `GamesController::authoriseScoring()` then goes by when it was made, and calls `flagGame()` when an
 admin should check the result: `games.attention` plus a `GameNeedsAttention` notification.
+If the game had finished without the device knowing (`playing`), its changes go to `held_changes`
+instead: only admins see them, with "Reopen game" on the game page (`heldChanges` in `scoring.ts`).
 `gameOutcome` exists in both PHP and TypeScript; keep them in sync. Design:
 `docs/superpowers/specs/2026-12-19-offline-scoring-design.md`.
 

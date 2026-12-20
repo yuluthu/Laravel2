@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { clockMs } from '@/components/game-clock';
-import { changeRequest, createScoring, gameOutcome } from './scoring';
-import type { Change, GameEvent, Offline, Scoring } from './scoring';
+import {
+    applyChange,
+    changeRequest,
+    createScoring,
+    gameOutcome,
+    heldChanges,
+} from './scoring';
+import type { Change, GameEvent, Held, Offline, Scoring } from './scoring';
 
 const stopped = { elapsed: 0, running: false, run: 0 };
 const lost = new TypeError('Failed to fetch');
@@ -239,6 +245,246 @@ describe('scoring with a signal', () => {
     });
 });
 
+describe('copies that arrive in the wrong order', () => {
+    it('keeps the one asked for last', () => {
+        const { scoring, shown } = setUp();
+
+        expect(
+            scoring.load(stopped, [event(), event({ id: 6 })], 2, 2_000),
+        ).toBe(true);
+        expect(scoring.load(stopped, [event()], 1, 1_000)).toBe(false);
+
+        expect(ids(shown())).toEqual([5, 6]);
+    });
+
+    it('still takes the next one', () => {
+        const { scoring, shown } = setUp();
+        scoring.load(stopped, [event()], 1, 1_000);
+
+        expect(
+            scoring.load(stopped, [event(), event({ id: 6 })], 2, 2_000),
+        ).toBe(true);
+
+        expect(ids(shown())).toEqual([5, 6]);
+    });
+
+    it('does not let an older one change what the device last saw', async () => {
+        const { scoring } = setUp();
+        scoring.load(stopped, [], 9, 2_000);
+        scoring.load(stopped, [], 4, 1_000);
+        send.mockRejectedValueOnce(lost);
+
+        scoring.record(goal);
+        await vi.advanceTimersByTimeAsync(2_000);
+
+        // An older number would flag the game for a change this device had already shown.
+        expect(send.mock.lastCall?.[1]?.seen).toBe(9);
+    });
+});
+
+describe('changes held for the admins', () => {
+    const teams = { [home]: 'Home', [away]: 'Away' };
+    const record: Held = {
+        kind: 'record',
+        held_id: 2,
+        ago: 60_000,
+        client_id: 77,
+        type: 'goal',
+        team_id: away,
+        card: null,
+        minute: 12,
+        second: 30,
+        run_second: 700,
+    };
+
+    it('end with the clock stopped at the last time the device gave', () => {
+        const clock: Held = {
+            kind: 'clock',
+            held_id: 1,
+            ago: 90_000,
+            elapsed: 600_000,
+            run: 600_000,
+            running: true,
+        };
+        const now = Date.now();
+
+        expect(heldChanges([clock, record], teams, now)).toMatchObject([
+            {
+                kind: 'record',
+                at: now - 60_000,
+                event: { id: 77, team_name: 'Away', minute: 12 },
+            },
+            {
+                kind: 'clock',
+                clock: { elapsed: 750_000, run: 700_000, running: false },
+            },
+        ]);
+        expect(heldChanges([clock], teams, now)).toMatchObject([
+            {
+                kind: 'clock',
+                clock: { elapsed: 600_000, run: 600_000, running: false },
+            },
+        ]);
+        expect(
+            heldChanges(
+                [{ kind: 'remove', held_id: 3, ago: 0, id: 5 }],
+                teams,
+                now,
+            ),
+        ).toEqual([{ kind: 'remove', at: now, id: 5 }]);
+    });
+
+    it('are sent by an admin as trusted, without counting as offline', async () => {
+        const { scoring, shown } = setUp();
+        scoring.load(stopped, [event()], 8, Date.now());
+
+        await scoring.adopt(heldChanges([record], teams, Date.now()));
+
+        expect(shown().offline).toBe(false);
+        expect(ids(shown())).toEqual([5, 77]);
+        expect(
+            send.mock.calls.map(([change, offline]) => [
+                change.kind,
+                changeRequest(change, offline).body.seen,
+            ]),
+        ).toEqual([
+            ['record', 8],
+            ['clock', 8],
+        ]);
+    });
+
+    it('replace a flag catch with their own', () => {
+        const [caught] = heldChanges(
+            [{ ...record, type: 'flag_catch' }],
+            teams,
+            Date.now(),
+        );
+
+        expect(
+            applyChange(
+                [event(), event({ id: 6, type: 'flag_catch' })],
+                caught,
+            ).map((item) => item.id),
+        ).toEqual([5, 77]);
+    });
+
+    it('come back to the admin as the device made them', async () => {
+        const phone = setUp();
+        phone.scoring.load(
+            stopped,
+            [event({ id: 5, type: 'card', card: 'red' })],
+            3,
+            Date.now(),
+        );
+        send.mockRejectedValueOnce(lost);
+        phone.scoring.start();
+        await vi.advanceTimersByTimeAsync(1_000);
+        const id = phone.scoring.record({
+            ...goal,
+            team_id: away,
+            team_name: 'Away',
+        });
+        phone.scoring.edit(id, {
+            player_id: null,
+            shirt_number: 9,
+            player_name: 'Kim',
+            reason: null,
+        });
+        phone.scoring.release(5);
+        const onScreen = phone.shown().events;
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        // As the server keeps them: see test_every_kind_of_change_is_held_as_it_was_sent_and_changes_nothing.
+        const held = send.mock.calls
+            .slice(1)
+            .map(([change, offline], index) => {
+                const { path, body } = changeRequest(change, offline);
+                const { seen, playing, ...sent } = body;
+                expect([seen, playing]).toEqual([3, true]);
+                const named = path.match(/events\/(\d+)/);
+
+                return {
+                    ...sent,
+                    kind: change.kind,
+                    held_id: index + 1,
+                    ...(named && { id: Number(named[1]) }),
+                } as unknown as Held;
+            });
+        expect(held.map((item) => item.kind)).toEqual([
+            'clock',
+            'record',
+            'edit',
+            'release',
+        ]);
+
+        const changes = heldChanges(held, teams, Date.now());
+        const reopened = changes.reduce(applyChange, [
+            event({ id: 5, type: 'card', card: 'red' }),
+        ]);
+        expect(reopened).toEqual(onScreen);
+        expect(changes.at(-1)).toMatchObject({
+            kind: 'clock',
+            clock: { elapsed: 1_000, run: 1_000, running: false },
+        });
+    });
+
+    it('show the end and the target they would give', () => {
+        const before = [
+            event({ id: 1, team_id: home, run_second: 10 }),
+            event({
+                id: 2,
+                type: 'flag_catch',
+                team_id: home,
+                run_second: 1_500,
+            }),
+        ];
+        expect(gameOutcome(before)).toEqual({ finished: true, target: null });
+
+        // Away had scored five by then, so the catch leaves Home behind and the game goes on.
+        const late = heldChanges(
+            [1, 2, 3, 4, 5].map((number) => ({
+                ...record,
+                client_id: 70 + number,
+                run_second: 100 * number,
+            })),
+            teams,
+            Date.now(),
+        );
+
+        expect(gameOutcome(late.reduce(applyChange, before))).toEqual({
+            finished: false,
+            target: 8,
+        });
+        expect(before).toHaveLength(2);
+    });
+
+    it('are kept and sent on when the admin loses the connection too', async () => {
+        const { scoring, shown } = setUp();
+        scoring.load(stopped, [], 8, Date.now());
+        send.mockRejectedValueOnce(lost);
+        const done = vi.fn();
+
+        scoring.adopt(heldChanges([record], teams, Date.now())).then(done);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(done).not.toHaveBeenCalled();
+        expect(shown().offline).toBe(true);
+        expect(JSON.parse(stored!).changes).toHaveLength(2);
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(done).toHaveBeenCalled();
+        expect(shown().waiting).toEqual([]);
+        expect(send.mock.calls.map(([change]) => change.kind)).toEqual([
+            'record',
+            'record',
+            'clock',
+        ]);
+    });
+
+    it('are nothing when there are none', () => {
+        expect(heldChanges([], teams, Date.now())).toEqual([]);
+    });
+});
+
 describe('scoring without a signal', () => {
     it.each([
         ['the connection drops', lost],
@@ -384,6 +630,64 @@ describe('scoring without a signal', () => {
         expect(ids(shown())).toEqual([id]);
         expect(stored).toBeNull();
         expect(shown().refused).toBeNull();
+    });
+});
+
+describe('what a change says about the game', () => {
+    it('is whether it was still being played on this device', () => {
+        const { scoring } = setUp();
+        send.mockRejectedValue(lost);
+
+        scoring.start();
+        scoring.record({ ...goal, type: 'flag_catch' });
+
+        // The catch ends the game, which then pauses the clock.
+        const { changes } = JSON.parse(stored!) as { changes: Change[] };
+        expect(changes.map(({ kind, playing }) => [kind, playing])).toEqual([
+            ['clock', true],
+            ['record', true],
+            ['clock', false],
+        ]);
+        expect(
+            changeRequest(changes[0], { seen: 3, known: [] }).body,
+        ).toMatchObject({ seen: 3, playing: true });
+    });
+
+    it('is not sent with a signal', () => {
+        const { scoring } = setUp();
+
+        scoring.record(goal);
+
+        const [change, offline] = send.mock.lastCall!;
+        expect(changeRequest(change, offline).body).not.toHaveProperty(
+            'playing',
+        );
+    });
+
+    it('is remembered through a closed page, even if the game has ended by then', async () => {
+        const phone = setUp();
+        phone.scoring.load(stopped, [], 3, Date.now());
+        send.mockRejectedValue(lost);
+        phone.scoring.record(goal);
+        await vi.advanceTimersByTimeAsync(0);
+
+        send.mockReset();
+        const finish = heldSend();
+        const again = setUp();
+        again.scoring.load(
+            stopped,
+            [event({ type: 'flag_catch', run_second: 1_500 })],
+            7,
+            Date.now(),
+        );
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+
+        const [change, offline] = send.mock.calls[0];
+        expect(changeRequest(change, offline).body).toMatchObject({
+            seen: 3,
+            playing: true,
+        });
     });
 });
 

@@ -8,6 +8,7 @@ use App\Models\EventRoster;
 use App\Models\Game;
 use App\Models\GameChange;
 use App\Models\GameEvent;
+use App\Models\HeldChange;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserRole;
@@ -67,6 +68,9 @@ class GamesController extends Controller
             // Only admins are told that a game needs checking, and why.
             'attention' => $user?->canManageEvents($event) ? ($record->attention ?? []) : null,
             'lastChange' => $lastChange,
+            // Changes kept out of the game because it had finished; only admins can see them.
+            'held' => $user?->canManageEvents($event) ? $this->heldChanges($game) : null,
+            'sentToAdmins' => $user !== null && HeldChange::where('game_id', $game)->where('user_id', $user->id)->exists(),
             'gameEvents' => $this->gameEventsFor($game),
             'players' => $canEdit
                 ? $this->gamePlayers($event, (int) $record->team_a_id, (int) $record->team_b_id)
@@ -144,6 +148,8 @@ class GamesController extends Controller
             // How long ago it was made, not when: the device's own clock may be wrong. At most 30 days.
             'ago' => ['sometimes', 'integer', 'min:0', 'max:2592000000'],
             'seen' => ['sometimes', 'integer', 'min:0'],
+            // Whether the game was still going on that device's screen.
+            'playing' => ['sometimes', 'boolean'],
         ]);
         $user = $request->user();
         $at = now()->subMilliseconds((int) ($data['ago'] ?? 0));
@@ -158,6 +164,11 @@ class GamesController extends Controller
             abort(403);
         }
 
+        // Flagged when it's put aside instead.
+        if ($this->shouldHold($request, $game)) {
+            return $at;
+        }
+
         if ($offline && GameChange::where('game_id', $game)->where('id', '>', $data['seen'])->where('user_id', '!=', $user->id)->exists()) {
             $this->flagGame($event, $game, "{$user->name} scored offline while someone else changed this game. Both were kept, so check that nothing is counted twice.");
         }
@@ -167,6 +178,51 @@ class GamesController extends Controller
         }
 
         return $at;
+    }
+
+    /**
+     * Whether a change made offline is put aside for the admins: the game has finished, but the device
+     * didn't know that. Whatever else the device made in the same spell offline goes with it.
+     */
+    private function shouldHold(Request $request, int $game): bool
+    {
+        if (! $request->has('seen')) {
+            return false;
+        }
+
+        return HeldChange::where('game_id', $game)->where('user_id', $request->user()->id)->where('seen', $request->integer('seen'))->exists()
+            || ($request->boolean('playing')
+                && Game::where('id', $game)->whereNotNull('finished_at')->exists()
+                // Not the event that finished it, sent again because the reply was lost.
+                && GameEvent::where('game_id', $game)->where('client_id', $request->integer('client_id'))->doesntExist());
+    }
+
+    /**
+     * Keep a change for the admins to look at, without changing the game.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function hold(Request $request, int $event, int $game, CarbonImmutable $at, string $kind, array $data): JsonResponse
+    {
+        HeldChange::create([
+            'game_id' => $game,
+            'user_id' => $request->user()->id,
+            'seen' => $request->integer('seen'),
+            'data' => ['kind' => $kind, ...$data],
+            'created_at' => $at,
+        ]);
+        $this->flagGame($event, $game, "Changes {$request->user()->name} made offline arrived after this game had finished, so they are hidden. Reopen the game to see them.");
+
+        return response()->json(null, 202);
+    }
+
+    private function heldChanges(int $game)
+    {
+        return HeldChange::where('game_id', $game)
+            ->orderBy('id')
+            ->get()
+            // How long ago, not when: the admin's own clock may be wrong.
+            ->map(fn ($change) => [...$change->data, 'held_id' => (int) $change->id, 'ago' => max(0, (int) $change->created_at->diffInMilliseconds(now()))]);
     }
 
     /** Ask the event's admins to check a game. They're told once for each reason until it's checked. */
@@ -199,20 +255,29 @@ class GamesController extends Controller
         }
     }
 
-    /** An admin has checked a flagged game, so nobody else needs to. */
+    /** An admin has checked a flagged game, so nobody else needs to. Held changes stay until they're used. */
     public function clearAttention(Request $request, int $event, int $game): JsonResponse
     {
         abort_unless($request->user()?->canManageEvents($event), 403);
 
+        // The last held change put into the game: any later one hasn't been looked at.
+        $data = $request->validate(['used' => ['sometimes', 'integer']]);
         $found = Game::where('id', $game)->where('event_id', (string) $event)->update(['attention' => null]);
 
         abort_unless($found > 0, 404);
 
-        DatabaseNotification::where('type', GameNeedsAttention::class)->whereNull('read_at')->get()
-            ->where('data.game_id', $game)
-            ->markAsRead();
+        if (isset($data['used'])) {
+            HeldChange::where('game_id', $game)->where('id', '<=', $data['used'])->delete();
+        }
+
+        $this->notificationsAbout($game)->whereNull('read_at')->update(['read_at' => now()]);
 
         return response()->json(null, 204);
+    }
+
+    private function notificationsAbout(int $game)
+    {
+        return DatabaseNotification::where('type', GameNeedsAttention::class)->where('data->game_id', $game);
     }
 
     public function storeGameEvent(Request $request, int $event, int $game): JsonResponse
@@ -248,6 +313,10 @@ class GamesController extends Controller
 
         if ($data['type'] === 'timeout') {
             $data['player_id'] = null;
+        }
+
+        if ($this->shouldHold($request, $game)) {
+            return $this->hold($request, $event, $game, $at, 'record', $data);
         }
 
         $entry = $data['player_id'] === null
@@ -322,7 +391,18 @@ class GamesController extends Controller
      */
     public function updateGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        $this->authoriseScoring($request, $event, $game);
+        $at = $this->authoriseScoring($request, $event, $game);
+
+        $data = $request->validate([
+            'player_id' => ['nullable', 'integer'],
+            'shirt_number' => ['nullable', 'integer', 'min:0', 'max:99'],
+            'player_name' => ['nullable', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        if ($this->shouldHold($request, $game)) {
+            return $this->hold($request, $event, $game, $at, 'edit', ['id' => $gameEvent, ...$data]);
+        }
 
         $offline = $request->has('seen');
         $record = $this->liveGameEvent($event, $game, $gameEvent, $offline);
@@ -334,13 +414,6 @@ class GamesController extends Controller
         if ((int) $record->type_id === GameEvent::TIMEOUT) {
             throw ValidationException::withMessages(['player_id' => 'A timeout is not credited to a player.']);
         }
-
-        $data = $request->validate([
-            'player_id' => ['nullable', 'integer'],
-            'shirt_number' => ['nullable', 'integer', 'min:0', 'max:99'],
-            'player_name' => ['nullable', 'string', 'max:255'],
-            'reason' => ['nullable', 'string', 'max:255'],
-        ]);
 
         $team = (int) $record->team_id;
         $playerId = $data['player_id'] ?? null;
@@ -373,9 +446,14 @@ class GamesController extends Controller
     /** End a card's timer, stamped with the run time the scorer's device gives or the game's own. */
     public function releaseCard(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        $this->authoriseScoring($request, $event, $game);
+        $at = $this->authoriseScoring($request, $event, $game);
 
         $data = $request->validate(['released_second' => ['sometimes', 'integer', 'min:0', 'max:4294967295']]);
+
+        if ($this->shouldHold($request, $game)) {
+            return $this->hold($request, $event, $game, $at, 'release', ['id' => $gameEvent, ...$data]);
+        }
+
         $offline = $request->has('seen');
         $record = $this->liveGameEvent($event, $game, $gameEvent, $offline);
 
@@ -444,11 +522,15 @@ class GamesController extends Controller
 
     public function destroyGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
-        $this->authoriseScoring($request, $event, $game);
+        $at = $this->authoriseScoring($request, $event, $game);
         abort_unless(
             Game::where('id', $game)->where('event_id', (string) $event)->exists(),
             404,
         );
+
+        if ($this->shouldHold($request, $game)) {
+            return $this->hold($request, $event, $game, $at, 'remove', ['id' => $gameEvent]);
+        }
 
         $removed = DB::transaction(function () use ($game, $gameEvent) {
             $removed = GameEvent::where('id', $this->gameEventId($game, $gameEvent))
@@ -587,6 +669,10 @@ class GamesController extends Controller
             'run' => ['sometimes', 'integer', 'min:0', 'max:4294967295000'],
         ]);
 
+        if ($this->shouldHold($request, $game)) {
+            return $this->hold($request, $event, $game, $at, 'clock', $data);
+        }
+
         // The scorer's own count wins: a save sent again after a lost connection arrives late.
         $run = (int) ($data['run'] ?? GameClock::runMs($record));
 
@@ -643,9 +729,18 @@ class GamesController extends Controller
     {
         abort_unless($request->user()?->canManageEvents($event), 403);
 
-        $removed = Game::where('id', $game)
-            ->where('event_id', (string) $event)
-            ->delete();
+        $removed = DB::transaction(function () use ($event, $game) {
+            $removed = Game::where('id', $game)->where('event_id', (string) $event)->delete();
+
+            if ($removed > 0) {
+                GameEvent::where('game_id', $game)->delete();
+                GameChange::where('game_id', $game)->delete();
+                HeldChange::where('game_id', $game)->delete();
+                $this->notificationsAbout($game)->delete();
+            }
+
+            return $removed;
+        });
 
         abort_unless($removed > 0, 404);
 

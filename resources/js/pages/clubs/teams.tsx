@@ -613,6 +613,7 @@ function ClubMembers({
     const add = useForm({
         user_id: users[0] ? String(users[0].id) : '',
     });
+    const [changeError, setChangeError] = useState<string | null>(null);
 
     async function attach(event: FormEvent) {
         event.preventDefault();
@@ -626,6 +627,23 @@ function ClubMembers({
             onChanged();
         } catch (error) {
             showSaveErrors(add, error);
+        }
+    }
+
+    /** Remove a member, or make them an admin or not. */
+    async function change(path: string, method: 'POST' | 'DELETE') {
+        setChangeError(null);
+
+        try {
+            await api(`/api/clubs/${clubId}/users/${path}`, { method });
+            onChanged();
+        } catch (error) {
+            setChangeError(
+                errorMessage(
+                    error,
+                    'That change could not be saved. Please try again.',
+                ),
+            );
         }
     }
 
@@ -664,6 +682,11 @@ function ClubMembers({
                 </PillButton>
                 <FormError errors={add.errors} className="self-center" />
             </form>
+            {changeError && (
+                <p role="alert" className="mt-4 text-sm text-red-200">
+                    {changeError}
+                </p>
+            )}
             {members.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No one is associated with this club yet.
@@ -686,10 +709,10 @@ function ClubMembers({
                                     adminIds.includes(member.id) && (
                                         <PillButton
                                             onClick={() =>
-                                                api(
-                                                    `/api/clubs/${clubId}/users/${member.id}/admin`,
-                                                    { method: 'DELETE' },
-                                                ).then(onChanged)
+                                                change(
+                                                    `${member.id}/admin`,
+                                                    'DELETE',
+                                                )
                                             }
                                             variant="outline"
                                             small
@@ -701,10 +724,10 @@ function ClubMembers({
                                     !adminIds.includes(member.id) && (
                                         <PillButton
                                             onClick={() =>
-                                                api(
-                                                    `/api/clubs/${clubId}/users/${member.id}/admin`,
-                                                    { method: 'POST' },
-                                                ).then(onChanged)
+                                                change(
+                                                    `${member.id}/admin`,
+                                                    'POST',
+                                                )
                                             }
                                             variant="outline"
                                             small
@@ -715,10 +738,7 @@ function ClubMembers({
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        api(
-                                            `/api/clubs/${clubId}/users/${member.id}`,
-                                            { method: 'DELETE' },
-                                        ).then(onChanged)
+                                        change(String(member.id), 'DELETE')
                                     }
                                     aria-label={`Remove ${member.name}`}
                                     className="grid size-10 place-items-center rounded-full border border-ink/15 text-[var(--tl-faded)] hover:text-ink"
