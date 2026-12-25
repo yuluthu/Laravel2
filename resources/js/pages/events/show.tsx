@@ -1,16 +1,29 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, api } from '@/api/client';
-import { AppHeader } from '@/components/app-header';
+import { api } from '@/api/client';
+import { ClubMark } from '@/components/club-mark';
 import { EventOfficials } from '@/components/event-officials';
-import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
-import type { GameClockState, LiveClock } from '@/components/game-clock';
+import { FormError } from '@/components/form-error';
+import {
+    GameClock,
+    newestClock,
+    useLiveGames,
+    useReloadOnConnect,
+} from '@/components/game-clock';
+import type { GameClockState, LiveGame } from '@/components/game-clock';
 import InputError from '@/components/input-error';
+import { Page } from '@/components/page';
+import { PillButton } from '@/components/pill-button';
+import { Tabs } from '@/components/tabs';
 import { Spinner } from '@/components/ui/spinner';
 import { UserSearch } from '@/components/user-search';
+import { useFilePreview } from '@/hooks/use-file-preview';
+import { formatDate } from '@/lib/dates';
 import { eventTypeLabel, eventTypeOptions } from '@/lib/event-types';
+import { fieldClass, fileClass, raisedFieldClass } from '@/lib/field-styles';
 import { flagMark } from '@/lib/flag-catch';
+import { errorMessage, showSaveErrors } from '@/lib/save-errors';
 import { index as events } from '@/routes/events';
 
 type EventInfo = {
@@ -69,6 +82,8 @@ type Game = {
     flag_catch_team_id: number | null;
     // Only sent to admins, so they can write the day's codes down.
     timekeeper_code?: string;
+    // Only sent to admins: changes made offline were flagged and nobody has checked them yet.
+    needs_attention?: boolean;
     team_a: GameSide;
     team_b: GameSide;
 };
@@ -114,36 +129,6 @@ type Roster = {
     available: RosterPlayer[];
 };
 
-const fieldClass =
-    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-bg)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
-
-const selectClass =
-    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
-
-const fileClass =
-    'block w-full text-sm text-[var(--tl-faded)] file:mr-3 file:h-10 file:rounded-full file:border-0 file:bg-[var(--tl-primary)] file:px-4 file:text-sm file:font-semibold file:text-[var(--tl-on-primary)]';
-
-const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-];
-
-function formatDate(value: string): string {
-    const [year, month, day] = value.split('-');
-
-    return `${Number(day)} ${months[Number(month) - 1]} ${year}`;
-}
-
 function todayDate(): string {
     const now = new Date();
     const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -166,6 +151,19 @@ function defaultGameStart(dateStart: string): string {
     return `${date}T09:00`;
 }
 
+type Tab = 'event' | 'rosters' | 'stats' | 'staff' | 'officials';
+
+const publicTabs: { name: Tab; label: string }[] = [
+    { name: 'event', label: 'Event' },
+    { name: 'rosters', label: 'Rosters' },
+    { name: 'stats', label: 'Stats' },
+];
+
+const adminTabs: { name: Tab; label: string }[] = [
+    { name: 'staff', label: 'Staff' },
+    { name: 'officials', label: 'Officials' },
+];
+
 export default function EventShow({ eventId }: { eventId: number }) {
     const [event, setEvent] = useState<EventInfo | null>(null);
     const [teams, setTeams] = useState<SignedUpTeam[]>([]);
@@ -178,7 +176,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
     const [editing, setEditing] = useState(false);
     const [savingDetails, setSavingDetails] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
-    const [logoPreview, setLogoPreview] = useState<string | null>(null);
+    const logoPreview = useFilePreview(logo);
     const [logoKey, setLogoKey] = useState(0);
     const details = useForm({
         name: '',
@@ -195,9 +193,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
     const liveGames = useLiveGames(`events.${eventId}`);
     const [rosters, setRosters] = useState<Roster[]>([]);
     const [stats, setStats] = useState<EventStats | null>(null);
-    const [tab, setTab] = useState<
-        'event' | 'rosters' | 'stats' | 'staff' | 'officials'
-    >('event');
+    const [tab, setTab] = useState<Tab>('event');
     const [saving, setSaving] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
     const [gameStartOverride, setGameStartOverride] = useState<string | null>(
@@ -210,19 +206,6 @@ export default function EventShow({ eventId }: { eventId: number }) {
         start_time: '',
         pitch: '1',
     });
-
-    useEffect(() => {
-        if (!logo) {
-            setLogoPreview(null);
-
-            return;
-        }
-
-        const preview = URL.createObjectURL(logo);
-        setLogoPreview(preview);
-
-        return () => URL.revokeObjectURL(preview);
-    }, [logo]);
 
     function loadEvent() {
         return api<{
@@ -265,6 +248,8 @@ export default function EventShow({ eventId }: { eventId: number }) {
         api<EventStats>(`/api/events/${eventId}/stats`).then(setStats);
     }, [tab, eventId]);
 
+    useReloadOnConnect(loadEvent);
+
     useEffect(() => {
         loadEvent();
         // Reload fills the team select after the event is fetched.
@@ -295,11 +280,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             add.setData('team_id', '');
             await loadEvent();
         } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    add.setError(field as 'team_id', message);
-                }
-            }
+            showSaveErrors(add, error);
         } finally {
             setSaving(false);
         }
@@ -334,11 +315,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             });
             setGameStartOverride(null);
         } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    gameForm.setError(field as 'team_a_id', message);
-                }
-            }
+            showSaveErrors(gameForm, error);
         } finally {
             setSavingGame(false);
         }
@@ -398,769 +375,598 @@ export default function EventShow({ eventId }: { eventId: number }) {
             await loadEvent();
             setEditing(false);
         } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    details.setError(field as 'name', message);
-                }
-            }
+            showSaveErrors(details, error);
         } finally {
             setSavingDetails(false);
         }
     }
 
     return (
-        <>
-            <Head title={event?.name ?? 'Event'} />
-            <div className="min-h-screen bg-[var(--tl-bg)] text-[var(--tl-text)]">
-                <AppHeader />
-                <main className="mx-auto max-w-6xl px-5 py-12">
-                    <Link
-                        href={events()}
-                        className="text-sm text-[var(--tl-primary)] hover:text-ink"
-                    >
-                        All events
-                    </Link>
-                    {event && (
-                        <>
-                            <h1 className="mt-2 text-4xl font-semibold tracking-tight">
-                                {event.name}
-                            </h1>
-                            <div className="mt-8 flex gap-2" role="tablist">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={tab === 'event'}
-                                    onClick={() => setTab('event')}
-                                    className={
-                                        tab === 'event'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                    }
-                                >
-                                    Event
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={tab === 'rosters'}
-                                    onClick={() => setTab('rosters')}
-                                    className={
-                                        tab === 'rosters'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                    }
-                                >
-                                    Rosters
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={tab === 'stats'}
-                                    onClick={() => setTab('stats')}
-                                    className={
-                                        tab === 'stats'
-                                            ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                            : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                    }
-                                >
-                                    Stats
-                                </button>
-                                {canEdit && (
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={tab === 'staff'}
-                                        onClick={() => setTab('staff')}
-                                        className={
-                                            tab === 'staff'
-                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                                : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                        }
+        <Page title={event?.name ?? 'Event'}>
+            <Link
+                href={events()}
+                className="text-sm text-[var(--tl-primary)] hover:text-ink"
+            >
+                All events
+            </Link>
+            {event && (
+                <>
+                    <h1 className="mt-2 text-4xl font-semibold tracking-tight">
+                        {event.name}
+                    </h1>
+                    <Tabs
+                        tabs={[...publicTabs, ...(canEdit ? adminTabs : [])]}
+                        selected={tab}
+                        onSelect={setTab}
+                    />
+                    {tab === 'rosters' ? (
+                        <Rosters
+                            eventId={eventId}
+                            rosters={rosters}
+                            onChanged={setRosters}
+                        />
+                    ) : tab === 'stats' ? (
+                        <Stats stats={stats} />
+                    ) : tab === 'officials' ? (
+                        <EventOfficials eventId={eventId} />
+                    ) : tab === 'staff' ? (
+                        <EventAdmins
+                            eventId={eventId}
+                            admins={admins}
+                            choices={adminChoices}
+                            canAssign={canAssignAdmins}
+                            onChanged={loadEvent}
+                        />
+                    ) : (
+                        <section className="mt-6 overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)]">
+                            <div className="flex items-center justify-between gap-3 px-6 pt-6">
+                                <h2 className="text-lg font-semibold">
+                                    Event details
+                                </h2>
+                                {canEdit && !editing && (
+                                    <PillButton
+                                        onClick={startEdit}
+                                        variant="outline"
                                     >
-                                        Staff
-                                    </button>
-                                )}
-                                {canEdit && (
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={tab === 'officials'}
-                                        onClick={() => setTab('officials')}
-                                        className={
-                                            tab === 'officials'
-                                                ? 'h-10 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                                : 'h-10 rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                        }
-                                    >
-                                        Officials
-                                    </button>
+                                        Edit
+                                    </PillButton>
                                 )}
                             </div>
-                            {tab === 'rosters' ? (
-                                <Rosters
-                                    eventId={eventId}
-                                    rosters={rosters}
-                                    onChanged={setRosters}
-                                />
-                            ) : tab === 'stats' ? (
-                                <Stats stats={stats} />
-                            ) : tab === 'officials' ? (
-                                <EventOfficials eventId={eventId} />
-                            ) : tab === 'staff' ? (
-                                <EventAdmins
-                                    eventId={eventId}
-                                    admins={admins}
-                                    choices={adminChoices}
-                                    canAssign={canAssignAdmins}
-                                    onChanged={loadEvent}
-                                />
-                            ) : (
-                                <section className="mt-6 overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)]">
-                                    <div className="flex items-center justify-between gap-3 px-6 pt-6">
-                                        <h2 className="text-lg font-semibold">
-                                            Event details
-                                        </h2>
-                                        {canEdit && !editing && (
-                                            <button
-                                                type="button"
-                                                onClick={startEdit}
-                                                className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
-                                            >
-                                                Edit
-                                            </button>
-                                        )}
-                                    </div>
-                                    {editing ? (
-                                        <form
-                                            id="event-details"
-                                            onSubmit={saveEvent}
-                                        >
-                                            <div className="mt-4 grid gap-4 px-6">
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Logo
-                                                    </label>
-                                                    {(logoPreview ||
-                                                        event.logo) && (
-                                                        <img
-                                                            src={
-                                                                logoPreview ??
-                                                                event.logo ??
-                                                                ''
-                                                            }
-                                                            alt=""
-                                                            className="mt-2 size-40 rounded-2xl object-contain"
-                                                        />
-                                                    )}
-                                                    <input
-                                                        key={logoKey}
-                                                        type="file"
-                                                        accept="image/jpeg,image/png,image/webp,image/gif"
-                                                        aria-label="Event logo"
-                                                        onChange={(e) =>
-                                                            setLogo(
-                                                                e.target
-                                                                    .files?.[0] ??
-                                                                    null,
-                                                            )
-                                                        }
-                                                        className={`${fileClass} mt-2`}
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors.logo
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Name
-                                                    </label>
-                                                    <input
-                                                        value={
-                                                            details.data.name
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'name',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="Event name"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                        required
-                                                        minLength={5}
-                                                        maxLength={255}
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors.name
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Type
-                                                    </label>
-                                                    <select
-                                                        value={
-                                                            details.data
-                                                                .event_type
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'event_type',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="Event type"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                    >
-                                                        {eventTypeOptions.map(
-                                                            (option) => (
-                                                                <option
-                                                                    key={
-                                                                        option.value
-                                                                    }
-                                                                    value={
-                                                                        option.value
-                                                                    }
-                                                                >
-                                                                    {
-                                                                        option.label
-                                                                    }
-                                                                </option>
-                                                            ),
-                                                        )}
-                                                    </select>
-                                                    <InputError
-                                                        message={
-                                                            details.errors
-                                                                .event_type
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Starts
-                                                    </label>
-                                                    <input
-                                                        type="date"
-                                                        value={
-                                                            details.data
-                                                                .date_start
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'date_start',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="Start date"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                        required
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors
-                                                                .date_start
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Ends
-                                                    </label>
-                                                    <input
-                                                        type="date"
-                                                        value={
-                                                            details.data
-                                                                .date_end
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'date_end',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="End date"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                        required
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors
-                                                                .date_end
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Pitches
-                                                    </label>
-                                                    <input
-                                                        type="number"
-                                                        min={1}
-                                                        max={50}
-                                                        value={
-                                                            details.data.pitches
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'pitches',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="Pitches"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                        required
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors
-                                                                .pitches
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-sm text-[var(--tl-faded)]">
-                                                        Timeouts per team
-                                                    </label>
-                                                    <input
-                                                        type="number"
-                                                        min={0}
-                                                        max={99}
-                                                        value={
-                                                            details.data
-                                                                .timeouts
-                                                        }
-                                                        onChange={(e) =>
-                                                            details.setData(
-                                                                'timeouts',
-                                                                e.target.value,
-                                                            )
-                                                        }
-                                                        aria-label="Timeouts per team"
-                                                        className={`${fieldClass} mt-1 w-full`}
-                                                        required
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            details.errors
-                                                                .timeouts
-                                                        }
-                                                        className="mt-2"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </form>
-                                    ) : (
-                                        <div className="mt-6 flex items-start gap-6 px-6">
-                                            <dl className="grid min-w-0 flex-1 gap-6">
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Name
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {event.name}
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Type
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {eventTypeLabel(
-                                                            event.event_type,
-                                                        )}
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Starts
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {formatDate(
-                                                            event.date_start,
-                                                        )}
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Ends
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {formatDate(
-                                                            event.date_end,
-                                                        )}
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Pitches
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {event.pitches}
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt className="text-sm text-[var(--tl-faded)]">
-                                                        Timeouts per team
-                                                    </dt>
-                                                    <dd className="mt-1 text-lg">
-                                                        {event.timeouts}
-                                                    </dd>
-                                                </div>
-                                            </dl>
-                                            {event.logo && (
+                            {editing ? (
+                                <form id="event-details" onSubmit={saveEvent}>
+                                    <div className="mt-4 grid gap-4 px-6">
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Logo
+                                            </label>
+                                            {(logoPreview || event.logo) && (
                                                 <img
-                                                    src={event.logo}
+                                                    src={
+                                                        logoPreview ??
+                                                        event.logo ??
+                                                        ''
+                                                    }
                                                     alt=""
-                                                    className="size-28 shrink-0 rounded-2xl object-contain sm:size-40"
+                                                    className="mt-2 size-40 rounded-2xl object-contain"
                                                 />
                                             )}
+                                            <input
+                                                key={logoKey}
+                                                type="file"
+                                                accept="image/jpeg,image/png,image/webp,image/gif"
+                                                aria-label="Event logo"
+                                                onChange={(e) =>
+                                                    setLogo(
+                                                        e.target.files?.[0] ??
+                                                            null,
+                                                    )
+                                                }
+                                                className={`${fileClass} mt-2`}
+                                            />
+                                            <InputError
+                                                message={details.errors.logo}
+                                                className="mt-2"
+                                            />
                                         </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Name
+                                            </label>
+                                            <input
+                                                value={details.data.name}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'name',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Event name"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                                minLength={5}
+                                                maxLength={255}
+                                            />
+                                            <InputError
+                                                message={details.errors.name}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Type
+                                            </label>
+                                            <select
+                                                value={details.data.event_type}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'event_type',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Event type"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                            >
+                                                {eventTypeOptions.map(
+                                                    (option) => (
+                                                        <option
+                                                            key={option.value}
+                                                            value={option.value}
+                                                        >
+                                                            {option.label}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </select>
+                                            <InputError
+                                                message={
+                                                    details.errors.event_type
+                                                }
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Starts
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={details.data.date_start}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'date_start',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Start date"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={
+                                                    details.errors.date_start
+                                                }
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Ends
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={details.data.date_end}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'date_end',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="End date"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={
+                                                    details.errors.date_end
+                                                }
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Pitches
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={50}
+                                                value={details.data.pitches}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'pitches',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Pitches"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={details.errors.pitches}
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-sm text-[var(--tl-faded)]">
+                                                Timeouts per team
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={99}
+                                                value={details.data.timeouts}
+                                                onChange={(e) =>
+                                                    details.setData(
+                                                        'timeouts',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                aria-label="Timeouts per team"
+                                                className={`${fieldClass} mt-1 w-full`}
+                                                required
+                                            />
+                                            <InputError
+                                                message={
+                                                    details.errors.timeouts
+                                                }
+                                                className="mt-2"
+                                            />
+                                        </div>
+                                    </div>
+                                </form>
+                            ) : (
+                                <div className="mt-6 flex items-start gap-6 px-6">
+                                    <dl className="grid min-w-0 flex-1 gap-6">
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Name
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {event.name}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Type
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {eventTypeLabel(
+                                                    event.event_type,
+                                                )}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Starts
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {formatDate(event.date_start)}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Ends
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {formatDate(event.date_end)}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Pitches
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {event.pitches}
+                                            </dd>
+                                        </div>
+                                        <div>
+                                            <dt className="text-sm text-[var(--tl-faded)]">
+                                                Timeouts per team
+                                            </dt>
+                                            <dd className="mt-1 text-lg">
+                                                {event.timeouts}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                    {event.logo && (
+                                        <img
+                                            src={event.logo}
+                                            alt=""
+                                            className="size-28 shrink-0 rounded-2xl object-contain sm:size-40"
+                                        />
                                     )}
-                                    <div className="mt-8 px-6">
-                                        <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
-                                            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
-                                                Games
-                                            </h2>
-                                            {canAddGames && (
-                                                <form
-                                                    onSubmit={createGame}
-                                                    className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_8rem_13rem_auto] xl:items-start"
-                                                >
-                                                    <TeamChoice
-                                                        label="First team"
-                                                        value={
+                                </div>
+                            )}
+                            <div className="mt-8 px-6">
+                                <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
+                                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                                        Games
+                                    </h2>
+                                    {canAddGames && (
+                                        <form
+                                            onSubmit={createGame}
+                                            className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_8rem_13rem_auto] xl:items-start"
+                                        >
+                                            <TeamChoice
+                                                label="First team"
+                                                value={gameForm.data.team_a_id}
+                                                teams={teams}
+                                                excludeId={
+                                                    gameForm.data.team_b_id
+                                                }
+                                                error={
+                                                    gameForm.errors.team_a_id
+                                                }
+                                                onChange={(value) =>
+                                                    gameForm.setData({
+                                                        ...gameForm.data,
+                                                        team_a_id: value,
+                                                        team_b_id:
                                                             gameForm.data
-                                                                .team_a_id
-                                                        }
-                                                        teams={teams}
-                                                        excludeId={
+                                                                .team_b_id ===
+                                                            value
+                                                                ? ''
+                                                                : gameForm.data
+                                                                      .team_b_id,
+                                                    })
+                                                }
+                                            />
+                                            <TeamChoice
+                                                label="Second team"
+                                                value={gameForm.data.team_b_id}
+                                                teams={teams}
+                                                excludeId={
+                                                    gameForm.data.team_a_id
+                                                }
+                                                error={
+                                                    gameForm.errors.team_b_id
+                                                }
+                                                onChange={(value) =>
+                                                    gameForm.setData({
+                                                        ...gameForm.data,
+                                                        team_b_id: value,
+                                                        team_a_id:
                                                             gameForm.data
-                                                                .team_b_id
-                                                        }
-                                                        error={
-                                                            gameForm.errors
-                                                                .team_a_id
-                                                        }
-                                                        onChange={(value) =>
-                                                            gameForm.setData({
-                                                                ...gameForm.data,
-                                                                team_a_id:
-                                                                    value,
-                                                                team_b_id:
-                                                                    gameForm
-                                                                        .data
-                                                                        .team_b_id ===
-                                                                    value
-                                                                        ? ''
-                                                                        : gameForm
-                                                                              .data
-                                                                              .team_b_id,
-                                                            })
-                                                        }
-                                                    />
-                                                    <TeamChoice
-                                                        label="Second team"
-                                                        value={
-                                                            gameForm.data
-                                                                .team_b_id
-                                                        }
-                                                        teams={teams}
-                                                        excludeId={
-                                                            gameForm.data
-                                                                .team_a_id
-                                                        }
-                                                        error={
-                                                            gameForm.errors
-                                                                .team_b_id
-                                                        }
-                                                        onChange={(value) =>
-                                                            gameForm.setData({
-                                                                ...gameForm.data,
-                                                                team_b_id:
-                                                                    value,
-                                                                team_a_id:
-                                                                    gameForm
-                                                                        .data
-                                                                        .team_a_id ===
-                                                                    value
-                                                                        ? ''
-                                                                        : gameForm
-                                                                              .data
-                                                                              .team_a_id,
-                                                            })
-                                                        }
-                                                    />
-                                                    <PitchChoice
-                                                        value={
-                                                            gameForm.data.pitch
-                                                        }
-                                                        pitches={event.pitches}
-                                                        error={
-                                                            gameForm.errors
-                                                                .pitch
-                                                        }
-                                                        onChange={(value) =>
-                                                            gameForm.setData(
-                                                                'pitch',
-                                                                value,
-                                                            )
-                                                        }
-                                                    />
-                                                    <div>
-                                                        <input
-                                                            type="datetime-local"
-                                                            value={
-                                                                gameStartValue
-                                                            }
-                                                            onChange={(e) =>
-                                                                setGameStartOverride(
-                                                                    e.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                            aria-label="Date and time"
-                                                            className={`${selectClass} w-full`}
-                                                            required
-                                                        />
-                                                        <InputError
-                                                            message={
-                                                                gameForm.errors
-                                                                    .start_time
-                                                            }
-                                                            className="mt-2"
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="submit"
-                                                        disabled={
-                                                            savingGame ||
-                                                            teams.length < 2
-                                                        }
-                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
-                                                    >
-                                                        {savingGame && (
-                                                            <Spinner />
-                                                        )}
-                                                        Add game
-                                                    </button>
-                                                </form>
-                                            )}
-                                            {games.length === 0 ? (
-                                                <p className="mt-4 text-sm text-[var(--tl-faded)]">
-                                                    No games have been added
-                                                    yet.
-                                                </p>
-                                            ) : (
-                                                <ul className="mt-4 grid gap-4 sm:grid-cols-2">
-                                                    {games.map((game) => (
-                                                        <GameTile
-                                                            key={game.id}
-                                                            game={game}
-                                                            clockSince={
-                                                                gamesLoadedAt
-                                                            }
-                                                            liveClock={
-                                                                liveGames[
-                                                                    game.id
-                                                                ]
-                                                            }
-                                                            teams={teams}
-                                                            pitches={
-                                                                event.pitches
-                                                            }
-                                                            eventId={eventId}
-                                                            canEdit={canEdit}
-                                                            onSaved={(saved) =>
-                                                                setGames(
-                                                                    (current) =>
-                                                                        sortGames(
-                                                                            current.map(
-                                                                                (
-                                                                                    item,
-                                                                                ) =>
-                                                                                    item.id ===
-                                                                                    saved.id
-                                                                                        ? saved
-                                                                                        : item,
-                                                                            ),
-                                                                        ),
-                                                                )
-                                                            }
-                                                            onRemoved={() =>
-                                                                setGames(
-                                                                    (current) =>
-                                                                        current.filter(
-                                                                            (
-                                                                                item,
-                                                                            ) =>
-                                                                                item.id !==
-                                                                                game.id,
-                                                                        ),
-                                                                )
-                                                            }
-                                                        />
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </section>
-                                    </div>
-                                    <div className="mt-4 px-6 pb-6">
-                                        <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
-                                            <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
-                                                Signed up teams
-                                            </h2>
-                                            {editing && canAddTeams && (
-                                                <form
-                                                    onSubmit={addTeam}
-                                                    className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
-                                                >
-                                                    <div className="min-w-0 flex-1">
-                                                        <select
-                                                            value={
-                                                                add.data.team_id
-                                                            }
-                                                            onChange={(e) =>
-                                                                add.setData(
-                                                                    'team_id',
-                                                                    e.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                            aria-label="Team"
-                                                            className={`${selectClass} w-full`}
-                                                            disabled={
-                                                                availableTeams.length ===
-                                                                0
-                                                            }
-                                                            required
-                                                        >
-                                                            <option value="">
-                                                                {availableTeams.length ===
-                                                                0
-                                                                    ? 'No teams left to add'
-                                                                    : 'Please select'}
-                                                            </option>
-                                                            {availableTeams.map(
-                                                                (team) => (
-                                                                    <option
-                                                                        key={
-                                                                            team.id
-                                                                        }
-                                                                        value={
-                                                                            team.id
-                                                                        }
-                                                                    >
-                                                                        {
-                                                                            team.name
-                                                                        }
-                                                                        {team.club_name
-                                                                            ? ` (${team.club_name})`
-                                                                            : ''}
-                                                                    </option>
-                                                                ),
-                                                            )}
-                                                        </select>
-                                                        <InputError
-                                                            message={
-                                                                add.errors
-                                                                    .team_id
-                                                            }
-                                                            className="mt-2"
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="submit"
-                                                        disabled={
-                                                            saving ||
-                                                            add.data.team_id ===
-                                                                '' ||
-                                                            availableTeams.length ===
-                                                                0
-                                                        }
-                                                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
-                                                    >
-                                                        {saving && <Spinner />}
-                                                        Add team
-                                                    </button>
-                                                </form>
-                                            )}
-                                            {teams.length === 0 ? (
-                                                <p className="mt-4 text-sm text-[var(--tl-faded)]">
-                                                    No teams have signed up yet.
-                                                </p>
-                                            ) : (
-                                                <ul className="mt-4 divide-y divide-ink/10">
-                                                    {teams.map((team) => (
-                                                        <li
-                                                            key={team.id}
-                                                            className="flex items-center justify-between gap-3 py-3"
-                                                        >
-                                                            <span>
-                                                                {team.name}
-                                                                {team.club_name && (
-                                                                    <span className="ml-2 text-sm text-[var(--tl-faded)]">
-                                                                        {
-                                                                            team.club_name
-                                                                        }
-                                                                    </span>
-                                                                )}
-                                                            </span>
-                                                            <span
-                                                                className={
-                                                                    team.active
-                                                                        ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
-                                                                        : 'rounded-full bg-ink/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
-                                                                }
-                                                            >
-                                                                {team.active
-                                                                    ? 'Active'
-                                                                    : 'Inactive'}
-                                                            </span>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            )}
-                                        </section>
-                                    </div>
-                                    {editing && (
-                                        <div className="flex gap-2 border-t border-ink/10 px-6 py-4">
-                                            <button
+                                                                .team_a_id ===
+                                                            value
+                                                                ? ''
+                                                                : gameForm.data
+                                                                      .team_a_id,
+                                                    })
+                                                }
+                                            />
+                                            <PitchChoice
+                                                value={gameForm.data.pitch}
+                                                pitches={event.pitches}
+                                                error={gameForm.errors.pitch}
+                                                onChange={(value) =>
+                                                    gameForm.setData(
+                                                        'pitch',
+                                                        value,
+                                                    )
+                                                }
+                                            />
+                                            <div>
+                                                <input
+                                                    type="datetime-local"
+                                                    value={gameStartValue}
+                                                    onChange={(e) =>
+                                                        setGameStartOverride(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    aria-label="Date and time"
+                                                    className={`${raisedFieldClass} w-full`}
+                                                    required
+                                                />
+                                                <InputError
+                                                    message={
+                                                        gameForm.errors
+                                                            .start_time
+                                                    }
+                                                    className="mt-2"
+                                                />
+                                            </div>
+                                            <PillButton
                                                 type="submit"
-                                                form="event-details"
-                                                disabled={savingDetails}
-                                                className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
+                                                disabled={
+                                                    savingGame ||
+                                                    teams.length < 2
+                                                }
                                             >
-                                                {savingDetails && <Spinner />}
-                                                Save
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={cancelEdit}
-                                                disabled={savingDetails}
-                                                className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] disabled:opacity-50"
-                                            >
-                                                Cancel
-                                            </button>
-                                        </div>
+                                                {savingGame && <Spinner />}
+                                                Add game
+                                            </PillButton>
+                                            <FormError
+                                                errors={gameForm.errors}
+                                                className="md:col-span-full"
+                                            />
+                                        </form>
+                                    )}
+                                    {games.length === 0 ? (
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            No games have been added yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                                            {games.map((game) => (
+                                                <GameTile
+                                                    key={game.id}
+                                                    game={game}
+                                                    loadedAt={gamesLoadedAt}
+                                                    live={liveGames[game.id]}
+                                                    teams={teams}
+                                                    pitches={event.pitches}
+                                                    eventId={eventId}
+                                                    canEdit={canEdit}
+                                                    onSaved={(saved) =>
+                                                        setGames((current) =>
+                                                            sortGames(
+                                                                current.map(
+                                                                    (item) =>
+                                                                        item.id ===
+                                                                        saved.id
+                                                                            ? saved
+                                                                            : item,
+                                                                ),
+                                                            ),
+                                                        )
+                                                    }
+                                                    onRemoved={() =>
+                                                        setGames((current) =>
+                                                            current.filter(
+                                                                (item) =>
+                                                                    item.id !==
+                                                                    game.id,
+                                                            ),
+                                                        )
+                                                    }
+                                                />
+                                            ))}
+                                        </ul>
                                     )}
                                 </section>
+                            </div>
+                            <div className="mt-4 px-6 pb-6">
+                                <section className="rounded-2xl border border-ink/10 bg-[var(--tl-bg)] p-5">
+                                    <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
+                                        Signed up teams
+                                    </h2>
+                                    {editing && canAddTeams && (
+                                        <form
+                                            onSubmit={addTeam}
+                                            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <select
+                                                    value={add.data.team_id}
+                                                    onChange={(e) =>
+                                                        add.setData(
+                                                            'team_id',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    aria-label="Team"
+                                                    className={`${raisedFieldClass} w-full`}
+                                                    disabled={
+                                                        availableTeams.length ===
+                                                        0
+                                                    }
+                                                    required
+                                                >
+                                                    <option value="">
+                                                        {availableTeams.length ===
+                                                        0
+                                                            ? 'No teams left to add'
+                                                            : 'Please select'}
+                                                    </option>
+                                                    {availableTeams.map(
+                                                        (team) => (
+                                                            <option
+                                                                key={team.id}
+                                                                value={team.id}
+                                                            >
+                                                                {team.name}
+                                                                {team.club_name
+                                                                    ? ` (${team.club_name})`
+                                                                    : ''}
+                                                            </option>
+                                                        ),
+                                                    )}
+                                                </select>
+                                                <InputError
+                                                    message={add.errors.team_id}
+                                                    className="mt-2"
+                                                />
+                                            </div>
+                                            <PillButton
+                                                type="submit"
+                                                disabled={
+                                                    saving ||
+                                                    add.data.team_id === '' ||
+                                                    availableTeams.length === 0
+                                                }
+                                            >
+                                                {saving && <Spinner />}
+                                                Add team
+                                            </PillButton>
+                                            <FormError
+                                                errors={add.errors}
+                                                className="self-center"
+                                            />
+                                        </form>
+                                    )}
+                                    {teams.length === 0 ? (
+                                        <p className="mt-4 text-sm text-[var(--tl-faded)]">
+                                            No teams have signed up yet.
+                                        </p>
+                                    ) : (
+                                        <ul className="mt-4 divide-y divide-ink/10">
+                                            {teams.map((team) => (
+                                                <li
+                                                    key={team.id}
+                                                    className="flex items-center justify-between gap-3 py-3"
+                                                >
+                                                    <span>
+                                                        {team.name}
+                                                        {team.club_name && (
+                                                            <span className="ml-2 text-sm text-[var(--tl-faded)]">
+                                                                {team.club_name}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                    <span
+                                                        className={
+                                                            team.active
+                                                                ? 'rounded-full bg-[color-mix(in_srgb,var(--tl-primary)_15%,transparent)] px-3 py-1 text-xs font-medium text-[var(--tl-primary)]'
+                                                                : 'rounded-full bg-ink/10 px-3 py-1 text-xs font-medium text-[var(--tl-dark)]'
+                                                        }
+                                                    >
+                                                        {team.active
+                                                            ? 'Active'
+                                                            : 'Inactive'}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </section>
+                            </div>
+                            {editing && (
+                                <div className="flex flex-wrap items-center gap-2 border-t border-ink/10 px-6 py-4">
+                                    <PillButton
+                                        type="submit"
+                                        form="event-details"
+                                        disabled={savingDetails}
+                                    >
+                                        {savingDetails && <Spinner />}
+                                        Save
+                                    </PillButton>
+                                    <PillButton
+                                        onClick={cancelEdit}
+                                        disabled={savingDetails}
+                                        variant="outline"
+                                    >
+                                        Cancel
+                                    </PillButton>
+                                    <FormError errors={details.errors} />
+                                </div>
                             )}
-                        </>
+                        </section>
                     )}
-                </main>
-            </div>
-        </>
+                </>
+            )}
+        </Page>
     );
 }
 
@@ -1190,12 +996,7 @@ function EventAdmins({
             await request;
             await onChanged();
         } catch (failure) {
-            setError(
-                failure instanceof ApiError
-                    ? (Object.values(failure.errors)[0] ??
-                          'Could not save that change.')
-                    : 'Could not save that change.',
-            );
+            setError(errorMessage(failure, 'Could not save that change.'));
         } finally {
             setSaving(false);
         }
@@ -1285,8 +1086,7 @@ function EventAdmins({
                                 )}
                             </div>
                             {canAssign && (
-                                <button
-                                    type="button"
+                                <PillButton
                                     disabled={saving}
                                     onClick={() =>
                                         change(
@@ -1297,10 +1097,11 @@ function EventAdmins({
                                         )
                                     }
                                     aria-label={`Remove ${person.name} as event admin`}
-                                    className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink disabled:opacity-50"
+                                    variant="outline"
+                                    small
                                 >
                                     Remove
-                                </button>
+                                </PillButton>
                             )}
                         </li>
                     ))}
@@ -1547,7 +1348,7 @@ function RosterCard({
     onChanged: (rosters: Roster[]) => void;
 }) {
     const [saving, setSaving] = useState(false);
-    const [numberError, setNumberError] = useState<string | null>(null);
+    const [playerError, setPlayerError] = useState<string | null>(null);
     const form = useForm({ user_id: '', shirt_number: '' });
 
     async function addPlayer(e: FormEvent) {
@@ -1563,11 +1364,7 @@ function RosterCard({
             onChanged(updated);
             form.reset();
         } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    form.setError(field as keyof typeof form.data, message);
-                }
-            }
+            showSaveErrors(form, error);
         } finally {
             setSaving(false);
         }
@@ -1578,7 +1375,7 @@ function RosterCard({
             return;
         }
 
-        setNumberError(null);
+        setPlayerError(null);
 
         try {
             onChanged(
@@ -1588,22 +1385,30 @@ function RosterCard({
                 ),
             );
         } catch (error) {
-            setNumberError(
-                `${player.name}: ${
-                    error instanceof ApiError && error.errors.shirt_number
-                        ? error.errors.shirt_number
-                        : 'the shirt number could not be saved.'
-                }`,
+            setPlayerError(
+                `${player.name}: ${errorMessage(
+                    error,
+                    'the shirt number could not be saved.',
+                )}`,
             );
         }
     }
 
-    async function removePlayer(userId: number) {
-        const updated = await api<Roster[]>(
-            `/api/events/${eventId}/teams/${roster.team_id}/roster/${userId}`,
-            { method: 'DELETE' },
-        );
-        onChanged(updated);
+    async function removePlayer(player: RosterPlayer) {
+        setPlayerError(null);
+
+        try {
+            onChanged(
+                await api<Roster[]>(
+                    `/api/events/${eventId}/teams/${roster.team_id}/roster/${player.id}`,
+                    { method: 'DELETE' },
+                ),
+            );
+        } catch (error) {
+            setPlayerError(
+                `${player.name}: ${errorMessage(error, 'could not be removed.')}`,
+            );
+        }
     }
 
     return (
@@ -1634,7 +1439,7 @@ function RosterCard({
                                     form.setData('user_id', e.target.value)
                                 }
                                 aria-label={`Player for ${roster.team_name}`}
-                                className={`${selectClass} w-full`}
+                                className={`${raisedFieldClass} w-full`}
                                 disabled={roster.available.length === 0}
                                 required
                             >
@@ -1672,18 +1477,18 @@ function RosterCard({
                                 className="mt-2"
                             />
                         </div>
-                        <button
+                        <PillButton
                             type="submit"
                             disabled={saving || form.data.user_id === ''}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)] hover:bg-[var(--tl-primary-hover)] disabled:opacity-50"
                         >
                             {saving && <Spinner />}
                             Add player
-                        </button>
+                        </PillButton>
+                        <FormError errors={form.errors} />
                     </form>
                 )}
             </div>
-            <InputError message={numberError ?? undefined} className="mt-4" />
+            <InputError message={playerError ?? undefined} className="mt-4" />
             {roster.players.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No players on this roster yet.
@@ -1725,7 +1530,7 @@ function RosterCard({
                             {roster.canManage && (
                                 <button
                                     type="button"
-                                    onClick={() => removePlayer(player.id)}
+                                    onClick={() => removePlayer(player)}
                                     aria-label={`Remove ${player.name}`}
                                     className="text-red-200"
                                 >
@@ -1740,32 +1545,14 @@ function RosterCard({
     );
 }
 
-function ClubMark({ logo, name }: { logo: string | null; name: string }) {
-    if (logo) {
-        return (
-            <img
-                src={logo}
-                alt=""
-                className="size-16 rounded-2xl object-contain"
-            />
-        );
-    }
-
-    return (
-        <div className="grid size-16 place-items-center rounded-2xl bg-ink/10 text-lg font-semibold">
-            {name.slice(0, 1)}
-        </div>
-    );
-}
-
 function scoreText(score: number | null): string {
     return score === null ? '–' : String(score);
 }
 
 function GameTile({
     game,
-    clockSince,
-    liveClock,
+    loadedAt,
+    live,
     teams,
     pitches,
     eventId,
@@ -1774,8 +1561,8 @@ function GameTile({
     onRemoved,
 }: {
     game: Game;
-    clockSince: number;
-    liveClock: LiveClock | undefined;
+    loadedAt: number;
+    live: LiveGame | undefined;
     teams: SignedUpTeam[];
     pitches: number;
     eventId: number;
@@ -1785,7 +1572,10 @@ function GameTile({
 }) {
     const [editingGame, setEditingGame] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
-    const shown = newestClock(game.clock, game.started, clockSince, liveClock);
+    const [removeError, setRemoveError] = useState<string | null>(null);
+    const shown = newestClock(game.clock, game.started, loadedAt, live);
+    // A live update beats the last load only if it arrived after it.
+    const score = live && live.since > loadedAt ? live : game;
     const form = useForm({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
@@ -1807,21 +1597,25 @@ function GameTile({
             onSaved(saved);
             setEditingGame(false);
         } catch (error) {
-            if (error instanceof ApiError) {
-                for (const [field, message] of Object.entries(error.errors)) {
-                    form.setError(field as 'team_a_id', message);
-                }
-            }
+            showSaveErrors(form, error);
         } finally {
             setSavingGame(false);
         }
     }
 
     async function remove() {
-        await api(`/api/events/${eventId}/games/${game.id}`, {
-            method: 'DELETE',
-        });
-        onRemoved();
+        setRemoveError(null);
+
+        try {
+            await api(`/api/events/${eventId}/games/${game.id}`, {
+                method: 'DELETE',
+            });
+            onRemoved();
+        } catch (error) {
+            setRemoveError(
+                errorMessage(error, 'That game could not be removed.'),
+            );
+        }
     }
 
     return (
@@ -1849,7 +1643,7 @@ function GameTile({
                             form.setData('start_time', e.target.value)
                         }
                         aria-label="Date and time"
-                        className={`${selectClass} w-full`}
+                        className={`${raisedFieldClass} w-full`}
                         required
                     />
                     <InputError message={form.errors.start_time} />
@@ -1860,22 +1654,18 @@ function GameTile({
                         onChange={(value) => form.setData('pitch', value)}
                     />
                     <div className="flex gap-2">
-                        <button
-                            type="submit"
-                            disabled={savingGame}
-                            className="inline-flex h-10 items-center gap-2 rounded-full bg-[var(--tl-primary)] px-4 text-sm font-semibold text-[var(--tl-on-primary)]"
-                        >
+                        <PillButton type="submit" disabled={savingGame}>
                             {savingGame && <Spinner />}
                             Save
-                        </button>
-                        <button
-                            type="button"
+                        </PillButton>
+                        <PillButton
                             onClick={() => setEditingGame(false)}
-                            className="h-10 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)]"
+                            variant="outline"
                         >
                             Cancel
-                        </button>
+                        </PillButton>
                     </div>
+                    <FormError errors={form.errors} />
                 </form>
             ) : (
                 <>
@@ -1884,6 +1674,11 @@ function GameTile({
                         className="block p-5 hover:bg-ink/5"
                     >
                         {/* Its own line above the second team, so it never covers a logo. */}
+                        {game.needs_attention && (
+                            <p className="mb-2 w-fit rounded-full border border-amber-300/50 px-3 py-0.5 text-xs font-semibold">
+                                Needs checking
+                            </p>
+                        )}
                         {game.timekeeper_code && (
                             <p className="-mt-2 mb-1 text-right text-xs text-[var(--tl-faded)]">
                                 Code{' '}
@@ -1907,18 +1702,18 @@ function GameTile({
                             </div>
                             <div className="shrink-0 text-center">
                                 <p className="text-3xl font-semibold tracking-tight">
-                                    {scoreText(game.team_a_score)}
+                                    {scoreText(score.team_a_score)}
                                     {flagMark(
                                         game.team_a.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                     <span className="mx-2 text-[var(--tl-dark)]">
                                         –
                                     </span>
-                                    {scoreText(game.team_b_score)}
+                                    {scoreText(score.team_b_score)}
                                     {flagMark(
                                         game.team_b.id,
-                                        game.flag_catch_team_id,
+                                        score.flag_catch_team_id,
                                     )}
                                 </p>
                                 {shown.started && (
@@ -1952,35 +1747,35 @@ function GameTile({
                                 ·
                             </span>
                             Pitch {game.pitch}
-                            {game.finished && (
+                            {score.finished && (
                                 <span className="mx-2 text-[var(--tl-dark)]">
                                     ·
                                 </span>
                             )}
-                            {game.finished && 'Finished'}
+                            {score.finished && 'Finished'}
                         </p>
                     </Link>
                     {canEdit && (
                         <div className="flex justify-center gap-2 px-5 pb-5">
                             {/* A started game is locked; the server refuses edits too. */}
                             {!shown.started && (
-                                <button
-                                    type="button"
+                                <PillButton
                                     onClick={() => setEditingGame(true)}
-                                    className="h-9 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink"
+                                    variant="outline"
+                                    small
                                 >
                                     Edit
-                                </button>
+                                </PillButton>
                             )}
-                            <button
-                                type="button"
-                                onClick={remove}
-                                className="h-9 rounded-full border border-red-300/40 px-4 text-sm text-red-200"
-                            >
+                            <PillButton onClick={remove} variant="danger" small>
                                 Remove
-                            </button>
+                            </PillButton>
                         </div>
                     )}
+                    <InputError
+                        message={removeError ?? undefined}
+                        className="px-5 pb-5 text-center"
+                    />
                 </>
             )}
         </li>
@@ -2004,7 +1799,7 @@ function PitchChoice({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 aria-label="Pitch"
-                className={`${selectClass} w-full`}
+                className={`${raisedFieldClass} w-full`}
                 required
             >
                 {Array.from({ length: pitches }, (_, i) => (
@@ -2041,7 +1836,7 @@ function TeamChoice({
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 aria-label={label}
-                className={`${selectClass} w-full`}
+                className={`${raisedFieldClass} w-full`}
                 required
                 disabled={choices.length === 0}
             >

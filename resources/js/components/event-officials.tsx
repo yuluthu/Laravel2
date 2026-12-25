@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
+import { raisedFieldClass } from '@/lib/field-styles';
 
 type RefereeTest = { id: number; name: string };
 
@@ -43,9 +44,6 @@ export function sortOfficials<T extends Person>(people: T[], sort: Sort): T[] {
         return sort.direction * order || a.name.localeCompare(b.name);
     });
 }
-
-const fieldClass =
-    'h-10 rounded-xl border border-ink/15 bg-[var(--tl-highlight)] px-3 text-sm text-[var(--tl-text)] outline-none focus:border-[var(--tl-primary)]';
 
 /** Everyone who could officiate at an event, searchable and filterable, for its admins to plan with. */
 export function EventOfficials({ eventId }: { eventId: number }) {
@@ -114,7 +112,7 @@ export function EventOfficials({ eventId }: { eventId: number }) {
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search by name, team or club"
                     aria-label="Search officials by name, team or club"
-                    className={`${fieldClass} w-full`}
+                    className={`${raisedFieldClass} w-full`}
                 />
                 <fieldset className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                     <legend className="sr-only">Filters</legend>

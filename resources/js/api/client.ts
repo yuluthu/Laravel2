@@ -20,7 +20,7 @@ function xsrfToken(): string {
 
 export async function api<T>(
     url: string,
-    options: { method?: string; body?: unknown } = {},
+    options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
     let method = options.method ?? 'GET';
     let body: BodyInit | undefined;
@@ -57,6 +57,7 @@ export async function api<T>(
         cache: 'no-store',
         headers,
         body,
+        signal: options.signal,
     });
 
     if (response.status === 422) {
@@ -83,4 +84,26 @@ export async function api<T>(
     }
 
     return (await response.json()) as T;
+}
+
+/**
+ * Makes a request again every two seconds until it gets through, calling onLost each time the
+ * connection or the server fails. Throws only when the server refuses the request.
+ */
+export async function keepTrying<T>(
+    request: () => Promise<T>,
+    onLost: () => void,
+): Promise<T> {
+    for (;;) {
+        try {
+            return await request();
+        } catch (error) {
+            if (error instanceof ApiError && error.status < 500) {
+                throw error;
+            }
+
+            onLost();
+            await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+    }
 }

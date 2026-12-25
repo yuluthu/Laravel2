@@ -1,5 +1,12 @@
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { scoreMessage, spokenNames, timeoutMessage } from './game-announcer';
+import {
+    GameAnnouncer,
+    scoreMessage,
+    spokenNames,
+    timeoutMessage,
+} from './game-announcer';
 
 describe('spokenNames', () => {
     const side = (name: string, shorthand_name: string | null = null) => ({
@@ -66,5 +73,18 @@ describe('timeoutMessage', () => {
         expect(timeoutMessage({ team: 'Owls', left: 10 }, true)).toBe(
             'Tell the head referee: 10 seconds left in the timeout',
         );
+    });
+});
+
+describe('GameAnnouncer', () => {
+    it('renders nothing on the server, where there is no page to attach to', () => {
+        const announcer = createElement(GameAnnouncer, {
+            score: null,
+            timeout: null,
+            timekeeper: false,
+            releaseCall: null,
+        });
+
+        expect(renderToString(announcer)).toBe('');
     });
 });

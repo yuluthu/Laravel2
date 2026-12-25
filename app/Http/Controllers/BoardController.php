@@ -26,7 +26,7 @@ class BoardController extends Controller
     }
 
     /**
-     * The next games from every event, soonest first; the page groups them by event.
+     * The next unfinished games from every event, soonest first; the page groups them by event.
      *
      * @return array{
      *     events: array<int, array{id: int, name: string}>,
@@ -67,6 +67,7 @@ class BoardController extends Controller
             $games = Game::select('games.*')
                 ->selectSub(GameScores::flagCatcherQuery(), 'flag_catch_team_id')
                 ->where('start_time', '>=', now()->subHour(3))
+                ->whereNull('finished_at')
                 // Only the user's own games: their team plays (they're on its roster at that
                 // game's event), or they're scheduled to officiate.
                 ->when($roster, fn ($query) => $query->where(fn ($own) => $own

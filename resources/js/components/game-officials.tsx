@@ -1,7 +1,9 @@
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '@/api/client';
+import { api } from '@/api/client';
+import { PillButton } from '@/components/pill-button';
 import { UserSearch } from '@/components/user-search';
+import { errorMessage } from '@/lib/save-errors';
 
 type Position = {
     id: number;
@@ -98,11 +100,10 @@ export function GameOfficials({
             await load();
         } catch (failure) {
             setErrors({
-                [position]:
-                    failure instanceof ApiError
-                        ? (Object.values(failure.errors)[0] ??
-                          'Could not save that change.')
-                        : 'Could not save that change.',
+                [position]: errorMessage(
+                    failure,
+                    'Could not save that change.',
+                ),
             });
         } finally {
             setSaving(false);
@@ -180,8 +181,7 @@ export function GameOfficials({
                                                 </p>
                                             )}
                                             {official && data.canEdit && (
-                                                <button
-                                                    type="button"
+                                                <PillButton
                                                     disabled={saving}
                                                     onClick={() =>
                                                         change(
@@ -195,10 +195,12 @@ export function GameOfficials({
                                                         )
                                                     }
                                                     aria-label={`Remove ${official.name} as ${position.label.toLowerCase()}`}
-                                                    className="h-9 shrink-0 rounded-full border border-ink/15 px-4 text-sm text-[var(--tl-faded)] hover:text-ink disabled:opacity-50"
+                                                    variant="outline"
+                                                    small
+                                                    className="shrink-0"
                                                 >
                                                     Remove
-                                                </button>
+                                                </PillButton>
                                             )}
                                         </li>
                                     );

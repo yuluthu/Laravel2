@@ -6,6 +6,7 @@ use App\Http\Controllers\ClubsController;
 use App\Http\Controllers\EventsController;
 use App\Http\Controllers\GameOfficialsController;
 use App\Http\Controllers\GamesController;
+use App\Http\Controllers\NotificationsController;
 use App\Http\Controllers\TeamsController;
 use Illuminate\Support\Facades\Route;
 
@@ -20,6 +21,8 @@ Route::get('/events/{event}/games/{game}', [GamesController::class, 'showGame'])
 Route::get('/events/{event}/games/{game}/officials', [GameOfficialsController::class, 'show'])->name('api.events.games.officials');
 
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/notifications', [NotificationsController::class, 'index'])->name('api.notifications.index');
+    Route::post('/notifications/read', [NotificationsController::class, 'markRead'])->name('api.notifications.read');
     Route::get('/admin', [AdminController::class, 'show'])->name('api.admin');
     Route::post('/admin/users', [AdminController::class, 'storeUser'])->name('api.admin.users.store');
     Route::put('/admin/users/{user}/roles', [AdminController::class, 'updateRoles'])->name('api.admin.users.roles');
@@ -29,7 +32,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'assignAdmin'])->name('api.clubs.users.admin');
     Route::delete('/clubs/{club}/users/{user}/admin', [ClubsController::class, 'removeAdmin'])->name('api.clubs.users.admin.destroy');
     Route::delete('/clubs/{club}/users/{user}', [ClubsController::class, 'detachUser'])->name('api.clubs.users.destroy');
-    Route::get('/teams', [TeamsController::class, 'index'])->name('api.teams.index');
     Route::post('/teams', [TeamsController::class, 'store'])->name('api.teams.store');
     Route::patch('/teams/{team}', [TeamsController::class, 'update'])->name('api.teams.update');
     Route::delete('/teams/{team}', [TeamsController::class, 'destroy'])->name('api.teams.destroy');
@@ -50,6 +52,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Five tries a minute, so nobody can guess a code.
     Route::post('/events/{event}/games/{game}/timekeeper', [GamesController::class, 'claimTimekeeper'])->middleware('throttle:5,1')->name('api.events.games.timekeeper.store');
     Route::delete('/events/{event}/games/{game}/timekeeper', [GamesController::class, 'unlockTimekeeper'])->name('api.events.games.timekeeper.destroy');
+    Route::delete('/events/{event}/games/{game}/attention', [GamesController::class, 'clearAttention'])->name('api.events.games.attention.destroy');
     Route::put('/events/{event}/games/{game}/clock', [GamesController::class, 'updateClock'])->name('api.events.games.clock');
     Route::patch('/events/{event}/games/{game}', [GamesController::class, 'updateGame'])->name('api.events.games.update');
     Route::get('/events/{event}/officials', [GameOfficialsController::class, 'forEvent'])->name('api.events.officials');

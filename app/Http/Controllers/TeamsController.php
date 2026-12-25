@@ -2,58 +2,19 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Club;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
-use App\Models\Role;
 use App\Models\Team;
-use App\Models\UserRole;
 use App\Support\ClubAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class TeamsController extends Controller
 {
-    public function index(Request $request): JsonResponse
-    {
-        $user = $request->user();
-        abort_unless($user !== null, 401);
-
-        $clubIds = $user->is_admin
-            ? null
-            : UserRole::where('role_id', Role::CLUB_ADMIN)->where('user_id', $user->id)->pluck('club_id');
-
-        $clubs = Club::orderBy('name');
-        $teams = Team::orderBy('name');
-
-        if ($clubIds !== null) {
-            $clubs->whereIn('id', $clubIds);
-            $teams->whereIn('club_id', $clubIds);
-        }
-
-        return response()->json([
-            'clubs' => $clubs
-                ->get(['id', 'name'])
-                ->map(fn ($club) => [
-                    'id' => (int) $club->id,
-                    'name' => $club->name,
-                ])
-                ->values(),
-            'teams' => $teams
-                ->get(['id', 'name', 'shorthand_name', 'club_id'])
-                ->map(fn ($team) => [
-                    'id' => (int) $team->id,
-                    'name' => $team->name,
-                    'shorthand_name' => $team->shorthand_name,
-                    'club_id' => (int) $team->club_id,
-                ])
-                ->values(),
-        ]);
-    }
-
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -118,11 +79,7 @@ class TeamsController extends Controller
             ->exists();
 
         if ($inUse) {
-            return response()->json([
-                'errors' => [
-                    'delete' => ['That team is already in a fixture, so it stays on the books.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['delete' => 'That team is already in a fixture, so it stays on the books.']);
         }
 
         DB::transaction(function () use ($team) {

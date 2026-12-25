@@ -32,10 +32,10 @@ class GameScores
      * Points scored by each team in the given games, from non-reverted events.
      *
      * @param  iterable<int|string>  $gameIds
-     * @param  int|null  $upToEventId  only count events recorded up to and including this one
+     * @param  GameEvent|null  $upTo  only count events up to and including this one, by the run time they were recorded at
      * @return array<int, array<int, int>> game id => team id => points
      */
-    public static function forGames(iterable $gameIds, ?int $upToEventId = null): array
+    public static function forGames(iterable $gameIds, ?GameEvent $upTo = null): array
     {
         $ids = collect($gameIds)->map(fn ($id) => (int) $id)->all();
 
@@ -52,7 +52,9 @@ class GameScores
         foreach (GameEvent::whereIn('game_id', $ids)
             ->whereIn('type_id', array_keys(self::POINTS))
             ->where('reverted', 0)
-            ->when($upToEventId !== null, fn ($query) => $query->where('id', '<=', $upToEventId))
+            ->when($upTo !== null, fn ($query) => $query->where(fn ($query) => $query
+                ->where('run_second', '<', $upTo->run_second)
+                ->orWhere(fn ($query) => $query->where('run_second', $upTo->run_second)->where('id', '<=', $upTo->id))))
             ->groupBy('game_id', 'team_id')
             ->select('game_id', 'team_id', DB::raw("sum(case type_id {$cases} else 0 end) as points"))
             ->get() as $row) {

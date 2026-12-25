@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect } from 'react';
 import type { CSSProperties, PropsWithChildren } from 'react';
 import { AppHeader } from '@/components/app-header';
+import { tabClass } from '@/components/tabs';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { toUrl } from '@/lib/utils';
 import { edit as editAccount } from '@/routes/account';
@@ -74,9 +75,8 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                 <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
                     Manage your profile and account settings.
                 </p>
-                <div
+                <nav
                     className="mt-8 flex flex-wrap gap-2"
-                    role="tablist"
                     aria-label="Settings"
                 >
                     {sections.map((item) => {
@@ -86,19 +86,14 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                             <Link
                                 key={toUrl(item.href)}
                                 href={item.href}
-                                role="tab"
-                                aria-selected={current}
-                                className={
-                                    current
-                                        ? 'inline-flex h-10 items-center rounded-full bg-[var(--tl-primary)] px-5 text-sm font-semibold text-[var(--tl-on-primary)]'
-                                        : 'inline-flex h-10 items-center rounded-full border border-ink/15 px-5 text-sm text-[var(--tl-faded)] hover:text-ink'
-                                }
+                                aria-current={current ? 'page' : undefined}
+                                className={tabClass(current)}
                             >
                                 {item.title}
                             </Link>
                         );
                     })}
-                </div>
+                </nav>
                 <section className="mt-6 max-w-2xl rounded-3xl border border-ink/10 bg-[var(--tl-secondary)] px-6 py-6 [&_button]:rounded-full [&_input]:h-10 [&_input]:rounded-xl [&_input]:bg-[var(--tl-bg)]">
                     {children}
                 </section>

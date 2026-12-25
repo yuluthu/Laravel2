@@ -54,5 +54,15 @@ jobs:
       - name: Build Assets
         run: npm run build
 
+      # After the build, which generates the route helpers the types need.
+      - name: Check Types
+        run: npm run types:check
+
+      - name: JavaScript Tests
+        run: npm test
+        env:
+          # The Laravel Vite plugin takes Vitest for a dev server, which it won't start in CI.
+          LARAVEL_BYPASS_ENV_CHECK: 1
+
       - name: Tests
         run: ./vendor/bin/phpunit

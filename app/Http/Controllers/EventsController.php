@@ -18,7 +18,7 @@ use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Illuminate\Validation\ValidationException;
 
 class EventsController extends Controller
 {
@@ -48,9 +48,7 @@ class EventsController extends Controller
         $record = Event::where('id', $event)
             ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches', 'timeouts']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         $canEdit = (bool) $request->user()?->canManageEvents($event);
         $canAssignAdmins = (bool) $request->user()?->canManageEvents();
@@ -124,9 +122,7 @@ class EventsController extends Controller
     {
         $record = Event::where('id', $event)->first(['id']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         $teams = EventTeam::join('teams', 'teams.id', '=', 'event_teams.team_id')
             ->leftJoin('clubs', 'clubs.id', '=', 'teams.club_id')
@@ -260,18 +256,12 @@ class EventsController extends Controller
     {
         $record = Event::where('id', $event)->first(['id', 'date_start']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         abort_unless($request->user()?->canManageEvents($event), 403);
 
         if (! $this->isTodayOrLater($record->date_start)) {
-            return response()->json([
-                'errors' => [
-                    'team_id' => ['That event has already started.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['team_id' => 'That event has already started.']);
         }
 
         $data = $request->validate([
@@ -305,9 +295,7 @@ class EventsController extends Controller
     {
         $signedUp = $this->signedUpTeam($event, $team);
 
-        if ($signedUp === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($signedUp === null, 404);
 
         abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
@@ -317,19 +305,11 @@ class EventsController extends Controller
         ]);
 
         if ($signedUp->club_id === null || ! ClubUser::where('club_id', $signedUp->club_id)->where('user_id', $data['user_id'])->exists()) {
-            return response()->json([
-                'errors' => [
-                    'user_id' => ['Choose a player from that club.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['user_id' => 'Choose a player from that club.']);
         }
 
         if (EventRoster::where('event_id', $event)->where('user_id', $data['user_id'])->exists()) {
-            return response()->json([
-                'errors' => [
-                    'user_id' => ['That player is already on a roster for this event.'],
-                ],
-            ], 422);
+            throw ValidationException::withMessages(['user_id' => 'That player is already on a roster for this event.']);
         }
 
         EventRoster::create([
@@ -346,9 +326,7 @@ class EventsController extends Controller
     {
         $signedUp = $this->signedUpTeam($event, $team);
 
-        if ($signedUp === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($signedUp === null, 404);
 
         abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
@@ -386,9 +364,7 @@ class EventsController extends Controller
     {
         $signedUp = $this->signedUpTeam($event, $team);
 
-        if ($signedUp === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($signedUp === null, 404);
 
         abort_unless($this->canManageRoster($request->user(), $signedUp->club_id), 403);
 
@@ -438,9 +414,7 @@ class EventsController extends Controller
     {
         $record = Event::where('id', $event)->first(['id', 'logo']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         abort_unless($request->user()?->canManageEvents($event), 403);
 
@@ -481,9 +455,7 @@ class EventsController extends Controller
     {
         $record = Event::where('id', $event)->first(['id', 'logo']);
 
-        if ($record === null) {
-            throw new NotFoundHttpException;
-        }
+        abort_if($record === null, 404);
 
         abort_unless($request->user()?->canManageEvents($event), 403);
 
