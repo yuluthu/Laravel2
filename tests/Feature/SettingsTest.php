@@ -33,16 +33,31 @@ class SettingsTest extends TestCase
         $this->assertSame('Samira', $this->user->fresh()->name);
         $this->assertNotNull($this->user->fresh()->email_verified_at);
 
-        $this->patch('/settings/profile', ['name' => 'Samira', 'email' => 'new@example.com'])->assertSessionHasNoErrors();
+        $this->patch('/settings/profile', ['name' => 'Samira', 'email' => 'new@example.com', 'current_password' => 'password'])->assertSessionHasNoErrors();
         $this->assertSame('new@example.com', $this->user->fresh()->email);
         $this->assertNull($this->user->fresh()->email_verified_at);
+    }
+
+    public function test_a_new_email_needs_the_current_password(): void
+    {
+        $change = fn (array $password) => $this->patch('/settings/profile', ['name' => 'Samira', 'email' => 'new@example.com'] + $password);
+
+        $change([])->assertSessionHasErrors('current_password');
+
+        foreach (range(1, 5) as $_) {
+            $change(['current_password' => 'wrong'])->assertSessionHasErrors('current_password');
+        }
+        // So nobody can guess it here.
+        $change(['current_password' => 'password'])->assertTooManyRequests();
+
+        $this->assertSame(['Sam', 'sam@example.com'], [$this->user->fresh()->name, $this->user->fresh()->email]);
     }
 
     public function test_another_users_email_is_refused(): void
     {
         User::factory()->create(['email' => 'alex@example.com']);
 
-        $this->patch('/settings/profile', ['name' => 'Sam', 'email' => 'alex@example.com'])->assertSessionHasErrors('email');
+        $this->patch('/settings/profile', ['name' => 'Sam', 'email' => 'alex@example.com', 'current_password' => 'password'])->assertSessionHasErrors('email');
 
         $this->assertSame('sam@example.com', $this->user->fresh()->email);
     }

@@ -68,7 +68,9 @@ class ClubsTest extends TestCase
                 ['id' => $this->other->id, 'name' => 'Other club', 'logo' => null, 'club_type' => 2, 'active' => false, 'teams_count' => 0, 'players_count' => 0],
             ]);
 
-        $this->actingAs($this->admin)->getJson('/api/clubs')->assertJson(['canAssignAdmin' => true])->assertJsonCount(3, 'adminChoices');
+        $this->actingAs($this->admin)->getJson('/api/clubs')->assertJson(['canAssignAdmin' => true])->assertJsonCount(3, 'adminChoices')
+            // Tells people with the same name apart.
+            ->assertJsonFragment(['id' => $this->player->id, 'name' => $this->player->name, 'email' => $this->player->email]);
     }
 
     public function test_a_new_club_comes_with_a_team_its_admin_and_its_creator_as_a_member(): void

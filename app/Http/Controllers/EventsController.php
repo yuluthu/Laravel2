@@ -115,7 +115,7 @@ class EventsController extends Controller
             'rosters' => $this->rostersFor($request, $event),
             'canAssignAdmins' => $canAssignAdmins,
             'admins' => $canEdit ? $this->adminsFor($event) : [],
-            'adminChoices' => $canAssignAdmins ? $this->adminChoices($event) : [],
+            'adminChoices' => $canAssignAdmins ? $this->adminChoices($event, (bool) $request->user()?->is_admin) : [],
         ]);
     }
 
@@ -507,7 +507,7 @@ class EventsController extends Controller
     }
 
     /** Everyone who could be made an admin of this event, the likeliest first: on its rosters, then admins of other events. */
-    private function adminChoices(int $event)
+    private function adminChoices(int $event, bool $withEmails)
     {
         // A player is on one team's roster per event.
         $teamOf = EventRoster::join('teams', 'teams.id', '=', 'event_rosters.team_id')
@@ -524,12 +524,14 @@ class EventsController extends Controller
 
         return User::whereNotIn('id', $this->eventAdmins($event)->select('user_id'))
             ->orderBy('name')
-            ->get(['id', 'name'])
+            ->get(['id', 'name', 'email'])
             // Stable sort, so names stay in order within each group.
             ->sortBy(fn ($user) => $teamOf->has($user->id) ? 0 : ($pastAdmin->has($user->id) ? 1 : 2))
             ->map(fn ($user) => [
                 'id' => (int) $user->id,
                 'name' => $user->name,
+                // Only site admins see emails.
+                'email' => $withEmails ? $user->email : null,
                 'team' => $teamOf[$user->id] ?? null,
                 'club' => $clubOf[$user->id] ?? null,
                 'past_admin' => $pastAdmin->has($user->id),

@@ -312,15 +312,16 @@ class ClubsController extends Controller
     }
 
     /**
-     * @return Collection<int, array{id: int, name: string}>
+     * @return Collection<int, array{id: int, name: string, email: string|null}>
      */
     private function adminChoices()
     {
         return User::orderBy('name')
-            ->get(['id', 'name'])
+            ->get(['id', 'name', 'email'])
             ->map(fn ($person) => [
                 'id' => (int) $person->id,
                 'name' => $person->name,
+                'email' => $person->email,
             ])
             ->values();
     }

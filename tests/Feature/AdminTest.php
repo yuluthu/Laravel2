@@ -20,7 +20,7 @@ class AdminTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::factory()->withRole()->create(['name' => 'Ada Admin']);
+        $this->admin = User::factory()->withRole()->create(['name' => 'Ada Admin', 'email' => 'ada@example.com']);
     }
 
     public function test_only_site_admins_see_the_overview_or_add_people(): void
@@ -36,7 +36,7 @@ class AdminTest extends TestCase
     public function test_the_overview_lists_people_with_their_roles_and_clubs(): void
     {
         $club = Club::forceCreate(['name' => 'Home club', 'club_type' => 1, 'active' => true]);
-        $sam = User::factory()->create(['name' => 'Sam']);
+        $sam = User::factory()->create(['name' => 'Sam', 'email' => 'sam@example.com']);
         ClubUser::create(['club_id' => $club->id, 'user_id' => $sam->id]);
         UserRole::create(['user_id' => $sam->id, 'role_id' => Role::CLUB_ADMIN, 'club_id' => $club->id]);
 
@@ -44,8 +44,8 @@ class AdminTest extends TestCase
             ->assertOk()
             ->assertJsonPath('counts', ['users' => 2, 'clubs' => 1, 'teams' => 0, 'events' => 0, 'games' => 0])
             ->assertJsonPath('users', [
-                ['id' => $this->admin->id, 'name' => 'Ada Admin', 'is_admin' => true, 'is_event_admin' => false, 'club_name' => null],
-                ['id' => $sam->id, 'name' => 'Sam', 'is_admin' => false, 'is_event_admin' => false, 'club_name' => 'Home club'],
+                ['id' => $this->admin->id, 'name' => 'Ada Admin', 'email' => 'ada@example.com', 'is_admin' => true, 'is_event_admin' => false, 'club_name' => null],
+                ['id' => $sam->id, 'name' => 'Sam', 'email' => 'sam@example.com', 'is_admin' => false, 'is_event_admin' => false, 'club_name' => 'Home club'],
             ])
             ->assertJsonPath('clubs', [['id' => $club->id, 'name' => 'Home club', 'admin_names' => ['Sam']]]);
     }

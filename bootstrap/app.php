@@ -19,6 +19,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'font', 'text_size']);
         $middleware->statefulApi();
+        // Only APP_URL's domain and its subdomains, or a forged address would end up in password reset emails.
+        $middleware->trustHosts();
+        // A new password signs out every other device.
+        $middleware->authenticateSessions();
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,

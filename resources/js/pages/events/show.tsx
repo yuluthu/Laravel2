@@ -45,6 +45,8 @@ type EventAdmin = Person & { team: string | null; global_role: string | null };
 
 /** Someone who could be made an event admin; team is their team at this event. */
 type AdminChoice = Person & {
+    // Only sent to site admins.
+    email: string | null;
     team: string | null;
     club: string | null;
     past_admin: boolean;
@@ -1041,6 +1043,7 @@ function EventAdmins({
                             person.name,
                             person.team,
                             person.club,
+                            person.email,
                         ]}
                         renderPerson={(person) => (
                             <>
@@ -1056,6 +1059,11 @@ function EventAdmins({
                                             .join(' · ')}
                                     </span>
                                 </p>
+                                {person.email && (
+                                    <p className="text-sm break-words text-[var(--tl-faded)]">
+                                        {person.email}
+                                    </p>
+                                )}
                                 {person.global_role && (
                                     <p className="text-sm text-[var(--tl-faded)]">
                                         {person.global_role}

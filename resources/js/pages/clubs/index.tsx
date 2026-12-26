@@ -28,7 +28,7 @@ export default function ClubsIndex() {
     const [locations, setLocations] = useState<string[]>([]);
     const [canAssignAdmin, setCanAssignAdmin] = useState(false);
     const [adminChoices, setAdminChoices] = useState<
-        { id: number; name: string }[]
+        { id: number; name: string; email: string | null }[]
     >([]);
     const [saving, setSaving] = useState(false);
     const [logo, setLogo] = useState<File | null>(null);
@@ -50,7 +50,11 @@ export default function ClubsIndex() {
                 clubs: Club[];
                 locations: string[];
                 canAssignAdmin: boolean;
-                adminChoices: { id: number; name: string }[];
+                adminChoices: {
+                    id: number;
+                    name: string;
+                    email: string | null;
+                }[];
             }>('/api/clubs').then((data) => {
                 setClubs(data.clubs);
                 setLocations(data.locations);
@@ -229,7 +233,9 @@ export default function ClubsIndex() {
                                 <option value="">Please select</option>
                                 {adminChoices.map((person) => (
                                     <option key={person.id} value={person.id}>
-                                        {person.name}
+                                        {person.email
+                                            ? `${person.name} (${person.email})`
+                                            : person.name}
                                     </option>
                                 ))}
                             </select>

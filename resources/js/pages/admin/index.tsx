@@ -23,6 +23,7 @@ type Counts = {
 type Person = {
     id: number;
     name: string;
+    email: string | null;
     is_admin: boolean;
     is_event_admin: boolean;
     club_name: string | null;
@@ -284,6 +285,9 @@ function UserRoles({
                 <p>{user.name}</p>
                 <p className="text-sm text-[var(--tl-faded)]">
                     {user.club_name ?? 'No club'}
+                </p>
+                <p className="text-sm break-words text-[var(--tl-faded)]">
+                    {user.email ?? 'No email'}
                 </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 md:justify-end">
