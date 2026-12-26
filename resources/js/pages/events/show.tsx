@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from '@/api/client';
 import { ClubMark } from '@/components/club-mark';
@@ -13,6 +13,7 @@ import {
 } from '@/components/game-clock';
 import type { GameClockState, LiveGame } from '@/components/game-clock';
 import InputError from '@/components/input-error';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
 import { Tabs } from '@/components/tabs';
@@ -207,34 +208,39 @@ export default function EventShow({ eventId }: { eventId: number }) {
         pitch: '1',
     });
 
+    const [loadError, trackLoad] = useLoadError('This event');
+    const [statsError, trackStats] = useLoadError('The stats');
+
     function loadEvent() {
-        return api<{
-            event: EventInfo;
-            teams: SignedUpTeam[];
-            canEdit: boolean;
-            canAddTeams: boolean;
-            canAddGames: boolean;
-            availableTeams: AvailableTeam[];
-            games: Game[];
-            rosters: Roster[];
-            canAssignAdmins: boolean;
-            admins: EventAdmin[];
-            adminChoices: AdminChoice[];
-        }>(`/api/events/${eventId}`).then((data) => {
-            setEvent(data.event);
-            setTeams(data.teams);
-            setCanEdit(data.canEdit);
-            setCanAddTeams(data.canAddTeams);
-            setCanAddGames(data.canAddGames);
-            setAvailableTeams(data.availableTeams);
-            setGames(data.games);
-            setGamesLoadedAt(Date.now());
-            setRosters(data.rosters);
-            setCanAssignAdmins(data.canAssignAdmins);
-            setAdmins(data.admins);
-            setAdminChoices(data.adminChoices);
-            add.setData('team_id', '');
-        });
+        return trackLoad(
+            api<{
+                event: EventInfo;
+                teams: SignedUpTeam[];
+                canEdit: boolean;
+                canAddTeams: boolean;
+                canAddGames: boolean;
+                availableTeams: AvailableTeam[];
+                games: Game[];
+                rosters: Roster[];
+                canAssignAdmins: boolean;
+                admins: EventAdmin[];
+                adminChoices: AdminChoice[];
+            }>(`/api/events/${eventId}`).then((data) => {
+                setEvent(data.event);
+                setTeams(data.teams);
+                setCanEdit(data.canEdit);
+                setCanAddTeams(data.canAddTeams);
+                setCanAddGames(data.canAddGames);
+                setAvailableTeams(data.availableTeams);
+                setGames(data.games);
+                setGamesLoadedAt(Date.now());
+                setRosters(data.rosters);
+                setCanAssignAdmins(data.canAssignAdmins);
+                setAdmins(data.admins);
+                setAdminChoices(data.adminChoices);
+                add.setData('team_id', '');
+            }),
+        );
     }
 
     const gameStartValue =
@@ -245,8 +251,10 @@ export default function EventShow({ eventId }: { eventId: number }) {
             return;
         }
 
-        api<EventStats>(`/api/events/${eventId}/stats`).then(setStats);
-    }, [tab, eventId]);
+        trackStats(
+            api<EventStats>(`/api/events/${eventId}/stats`).then(setStats),
+        );
+    }, [tab, eventId, trackStats]);
 
     useReloadOnConnect(loadEvent);
 
@@ -389,6 +397,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             >
                 All events
             </Link>
+            <LoadError message={loadError} />
             {event && (
                 <>
                     <h1 className="mt-2 text-4xl font-semibold tracking-tight">
@@ -406,7 +415,12 @@ export default function EventShow({ eventId }: { eventId: number }) {
                             onChanged={setRosters}
                         />
                     ) : tab === 'stats' ? (
-                        <Stats stats={stats} />
+                        <>
+                            <LoadError message={statsError} />
+                            {(stats !== null || statsError === null) && (
+                                <Stats stats={stats} />
+                            )}
+                        </>
                     ) : tab === 'officials' ? (
                         <EventOfficials eventId={eventId} />
                     ) : tab === 'staff' ? (
@@ -1058,7 +1072,11 @@ function EventAdmins({
                     />
                 </div>
             )}
-            {error && <p className="mt-2 text-sm text-red-200">{error}</p>}
+            {error && (
+                <p role="alert" className="mt-2 text-sm text-red-200">
+                    {error}
+                </p>
+            )}
             {admins.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No admins for this event only.
@@ -1386,10 +1404,11 @@ function RosterCard({
             );
         } catch (error) {
             setPlayerError(
-                `${player.name}: ${errorMessage(
+                errorMessage(
                     error,
                     'the shirt number could not be saved.',
-                )}`,
+                    player.name,
+                ),
             );
         }
     }
@@ -1406,7 +1425,7 @@ function RosterCard({
             );
         } catch (error) {
             setPlayerError(
-                `${player.name}: ${errorMessage(error, 'could not be removed.')}`,
+                errorMessage(error, 'could not be removed.', player.name),
             );
         }
     }
@@ -1488,7 +1507,11 @@ function RosterCard({
                     </form>
                 )}
             </div>
-            <InputError message={playerError ?? undefined} className="mt-4" />
+            <InputError
+                role="alert"
+                message={playerError ?? undefined}
+                className="mt-4"
+            />
             {roster.players.length === 0 ? (
                 <p className="mt-4 text-sm text-[var(--tl-faded)]">
                     No players on this roster yet.
@@ -1572,10 +1595,18 @@ function GameTile({
 }) {
     const [editingGame, setEditingGame] = useState(false);
     const [savingGame, setSavingGame] = useState(false);
+    const [confirming, setConfirming] = useState(false);
     const [removeError, setRemoveError] = useState<string | null>(null);
+    const removeButton = useRef<HTMLButtonElement>(null);
     const shown = newestClock(game.clock, game.started, loadedAt, live);
     // A live update beats the last load only if it arrived after it.
     const score = live && live.since > loadedAt ? live : game;
+    const canRemove =
+        !shown.started ||
+        (!score.finished &&
+            score.team_a_score === 0 &&
+            score.team_b_score === 0 &&
+            score.flag_catch_team_id === null);
     const form = useForm({
         team_a_id: String(game.team_a.id),
         team_b_id: String(game.team_b.id),
@@ -1583,6 +1614,7 @@ function GameTile({
         pitch: String(game.pitch),
     });
     const [date, time] = game.start_time.split('T');
+    const gameName = `${game.team_a.name} v ${game.team_b.name}`;
 
     async function save(e: FormEvent) {
         e.preventDefault();
@@ -1612,6 +1644,7 @@ function GameTile({
             });
             onRemoved();
         } catch (error) {
+            setConfirming(false);
             setRemoveError(
                 errorMessage(error, 'That game could not be removed.'),
             );
@@ -1755,24 +1788,56 @@ function GameTile({
                             {score.finished && 'Finished'}
                         </p>
                     </Link>
-                    {canEdit && (
+                    {/* A started game can't be edited, only removed while nothing has happened in it; the server checks the rest. */}
+                    {canEdit && canRemove && (
                         <div className="flex justify-center gap-2 px-5 pb-5">
-                            {/* A started game is locked; the server refuses edits too. */}
-                            {!shown.started && (
+                            {/* The same buttons change their labels, so keyboard focus is kept. */}
+                            {(confirming || !shown.started) && (
                                 <PillButton
-                                    onClick={() => setEditingGame(true)}
+                                    onClick={() => {
+                                        if (!confirming) {
+                                            setEditingGame(true);
+
+                                            return;
+                                        }
+
+                                        setConfirming(false);
+
+                                        // This button goes, as a started game has no Edit.
+                                        if (shown.started) {
+                                            removeButton.current?.focus();
+                                        }
+                                    }}
+                                    aria-label={
+                                        confirming
+                                            ? `Cancel removing ${gameName}`
+                                            : `Edit ${gameName}`
+                                    }
                                     variant="outline"
                                     small
                                 >
-                                    Edit
+                                    {confirming ? 'Cancel' : 'Edit'}
                                 </PillButton>
                             )}
-                            <PillButton onClick={remove} variant="danger" small>
-                                Remove
+                            <PillButton
+                                ref={removeButton}
+                                onClick={() =>
+                                    confirming ? remove() : setConfirming(true)
+                                }
+                                aria-label={
+                                    confirming
+                                        ? `Confirm removing ${gameName}`
+                                        : `Remove ${gameName}`
+                                }
+                                variant={confirming ? 'danger' : 'outline'}
+                                small
+                            >
+                                {confirming ? 'Confirm' : 'Remove'}
                             </PillButton>
                         </div>
                     )}
                     <InputError
+                        role="alert"
                         message={removeError ?? undefined}
                         className="px-5 pb-5 text-center"
                     />

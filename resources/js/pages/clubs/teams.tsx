@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import { api } from '@/api/client';
 import { FormError } from '@/components/form-error';
 import InputError from '@/components/input-error';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
 import { Spinner } from '@/components/ui/spinner';
@@ -51,16 +52,25 @@ type ClubPayload = {
 export default function ClubTeams({ clubId }: { clubId: number }) {
     const [payload, setPayload] = useState<ClubPayload | null>(null);
 
+    const [loadError, trackLoad] = useLoadError('This club');
+
     function loadClub() {
-        return api<ClubPayload>(`/api/clubs/${clubId}`).then(setPayload);
+        return trackLoad(
+            api<ClubPayload>(`/api/clubs/${clubId}`).then(setPayload),
+        );
     }
 
     useEffect(() => {
-        api<ClubPayload>(`/api/clubs/${clubId}`).then(setPayload);
+        loadClub();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [clubId]);
 
     if (payload === null) {
-        return <Page title="Club" />;
+        return (
+            <Page title="Club">
+                <LoadError message={loadError} />
+            </Page>
+        );
     }
 
     return (
@@ -73,6 +83,7 @@ export default function ClubTeams({ clubId }: { clubId: number }) {
             members={payload.members}
             users={payload.users}
             locations={payload.locations}
+            loadError={loadError}
             onChanged={loadClub}
         />
     );
@@ -86,6 +97,7 @@ function ClubTeamsEditor({
     members,
     users,
     locations,
+    loadError,
     onChanged,
 }: {
     club: Club;
@@ -95,7 +107,8 @@ function ClubTeamsEditor({
     members: Person[];
     users: Person[];
     locations: string[];
-    onChanged: () => void;
+    loadError: string | null;
+    onChanged: () => Promise<void>;
 }) {
     const [deleteError, setDeleteError] = useState<string>();
     const [teamList, setTeamList] = useState(teams);
@@ -255,8 +268,11 @@ function ClubTeamsEditor({
             <h1 className="mt-2 text-4xl font-semibold tracking-tight">
                 {club.name}
             </h1>
+            <LoadError message={loadError} />
             {deleteError && (
-                <p className="mt-4 text-sm text-red-300">{deleteError}</p>
+                <p role="alert" className="mt-4 text-sm text-red-300">
+                    {deleteError}
+                </p>
             )}
 
             <section className="mt-10 overflow-hidden rounded-3xl border border-ink/10 bg-[var(--tl-secondary)]">
@@ -608,7 +624,7 @@ function ClubMembers({
     canAssignAdmin: boolean;
     members: Person[];
     users: Person[];
-    onChanged: () => void;
+    onChanged: () => Promise<void>;
 }) {
     const add = useForm({
         user_id: users[0] ? String(users[0].id) : '',
@@ -624,7 +640,9 @@ function ClubMembers({
                 method: 'POST',
                 body: add.data,
             });
-            onChanged();
+            await onChanged();
+            // Only seen when the reload failed: otherwise this form starts again with the new list.
+            add.setData('user_id', '');
         } catch (error) {
             showSaveErrors(add, error);
         }
@@ -663,8 +681,12 @@ function ClubMembers({
                         className={`${fieldClass} w-full`}
                         disabled={users.length === 0}
                     >
-                        {users.length === 0 && (
-                            <option value="">No players left to add</option>
+                        {add.data.user_id === '' && (
+                            <option value="">
+                                {users.length === 0
+                                    ? 'No players left to add'
+                                    : 'Please select'}
+                            </option>
                         )}
                         {users.map((person) => (
                             <option key={person.id} value={person.id}>

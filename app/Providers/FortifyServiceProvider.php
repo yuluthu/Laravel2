@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -86,6 +87,27 @@ class FortifyServiceProvider extends ServiceProvider
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
 
             return Limit::perMinute(5)->by($throttleKey);
+        });
+
+        // Runs on every Fortify route (config/fortify.php), so it lets all but sign-up through.
+        RateLimiter::for('register', function (Request $request) {
+            if (! $request->routeIs('register.store')) {
+                return Limit::none();
+            }
+
+            $refuse = function (Request $request, array $headers) {
+                $minutes = (int) ceil($headers['Retry-After'] / 60);
+
+                throw ValidationException::withMessages([
+                    'email' => "Too many sign-up attempts from your network. Please try again in {$minutes} ".Str::plural('minute', $minutes).'.',
+                ])->status(429);
+            };
+
+            // Per address, and generous: everyone at a venue shares one.
+            return [
+                Limit::perMinute(10)->by($request->ip())->response($refuse),
+                Limit::perHour(50)->by($request->ip())->response($refuse),
+            ];
         });
     }
 }

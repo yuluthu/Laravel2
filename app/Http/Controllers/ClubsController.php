@@ -64,6 +64,10 @@ class ClubsController extends Controller
             throw ValidationException::withMessages(['name' => 'A team with that name already exists.']);
         }
 
+        if ($data['admin_id'] !== null && ClubUser::where('user_id', $data['admin_id'])->exists()) {
+            throw ValidationException::withMessages(['admin_id' => 'That player is already associated with a club.']);
+        }
+
         $clubId = DB::transaction(function () use ($request, $data) {
             $clubId = Club::create([
                 'name' => $data['name'],
@@ -76,6 +80,10 @@ class ClubsController extends Controller
             if ($data['admin_id'] !== null) {
                 UserRole::create([
                     'role_id' => Role::CLUB_ADMIN,
+                    'club_id' => $clubId,
+                    'user_id' => $data['admin_id'],
+                ]);
+                ClubUser::create([
                     'club_id' => $clubId,
                     'user_id' => $data['admin_id'],
                 ]);

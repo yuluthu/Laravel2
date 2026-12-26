@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api } from '@/api/client';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
 import { Tabs } from '@/components/tabs';
@@ -60,22 +61,27 @@ export default function AdminIndex() {
     const [savingRoles, setSavingRoles] = useState<number | null>(null);
     const [roleErrors, setRoleErrors] = useState<Record<number, string>>({});
 
+    const [loadError, trackLoad] = useLoadError('The admin page');
+
     function load() {
-        return api<{
-            counts: Counts;
-            users: Person[];
-            clubs: Club[];
-            events: EventInfo[];
-        }>('/api/admin').then((data) => {
-            setCounts(data.counts);
-            setUsers(data.users);
-            setClubs(data.clubs);
-            setEvents(data.events);
-        });
+        return trackLoad(
+            api<{
+                counts: Counts;
+                users: Person[];
+                clubs: Club[];
+                events: EventInfo[];
+            }>('/api/admin').then((data) => {
+                setCounts(data.counts);
+                setUsers(data.users);
+                setClubs(data.clubs);
+                setEvents(data.events);
+            }),
+        );
     }
 
     useEffect(() => {
         load();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     function replaceUser(person: Person) {
@@ -125,10 +131,11 @@ export default function AdminIndex() {
         });
 
         try {
-            await api(`/api/admin/users/${user.id}/roles`, {
-                method: 'PUT',
-                body: roles,
-            });
+            const saved = await api<Person>(
+                `/api/admin/users/${user.id}/roles`,
+                { method: 'PUT', body: roles },
+            );
+            replaceUser(saved);
             await load();
         } catch (error) {
             setRoleErrors((current) => ({
@@ -151,6 +158,7 @@ export default function AdminIndex() {
             <p className="mt-3 max-w-xl text-[var(--tl-faded)]">
                 Users, clubs, and events across QuadTrack.
             </p>
+            <LoadError message={loadError} />
 
             <dl className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 <Stat label="Users" value={counts?.users} />
@@ -194,7 +202,9 @@ export default function AdminIndex() {
                         </PillButton>
                     </form>
                     {formError && (
-                        <p className="mt-3 text-sm text-red-200">{formError}</p>
+                        <p role="alert" className="mt-3 text-sm text-red-200">
+                            {formError}
+                        </p>
                     )}
                     <ul className="mt-4 divide-y divide-ink/10">
                         {users.map((user) => (
@@ -295,7 +305,9 @@ function UserRoles({
                 />
             </div>
             {error && (
-                <p className="text-sm text-red-200 md:col-span-2">{error}</p>
+                <p role="alert" className="text-sm text-red-200 md:col-span-2">
+                    {error}
+                </p>
             )}
         </div>
     );

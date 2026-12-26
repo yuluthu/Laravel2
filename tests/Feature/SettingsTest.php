@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Club;
 use App\Models\EventRoster;
 use App\Models\Game;
+use App\Models\Role;
 use App\Models\User;
+use App\Models\UserRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -78,6 +81,64 @@ class SettingsTest extends TestCase
         $this->assertModelMissing($roster);
         $this->assertModelExists($others);
         $this->assertNull($game->fresh()->timekeeper_id);
+    }
+
+    public function test_the_only_site_admin_cannot_delete_their_account(): void
+    {
+        $role = UserRole::create(['user_id' => $this->user->id, 'role_id' => Role::SITE_ADMIN]);
+        // An admin of something smaller does not count as another site admin.
+        User::factory()->withRole(Role::EVENT_ADMIN)->create();
+        $roster = EventRoster::forceCreate(['event_id' => 1, 'team_id' => 1, 'user_id' => $this->user->id, 'shirt_number' => 7]);
+        $game = Game::forceCreate(['event_id' => '1', 'team_a_id' => 1, 'team_b_id' => 2, 'start_time' => now(), 'timekeeper_id' => $this->user->id]);
+        $message = 'You are the only site admin. Make someone else a site admin first.';
+
+        $this->delete('/settings/profile', ['password' => 'wrong'])
+            ->assertSessionHasErrors(['password' => __('validation.current_password')]);
+
+        $this->delete('/settings/profile', ['password' => 'password'])->assertSessionHasErrors(['password' => $message]);
+
+        $this->assertModelExists($this->user);
+        $this->assertModelExists($role);
+        $this->assertModelExists($roster);
+        $this->assertSame($this->user->id, (int) $game->fresh()->timekeeper_id);
+        $this->assertAuthenticatedAs($this->user);
+    }
+
+    public function test_the_only_site_admin_is_refused_even_with_the_role_twice(): void
+    {
+        foreach ([1, 2] as $copy) {
+            UserRole::create(['user_id' => $this->user->id, 'role_id' => Role::SITE_ADMIN]);
+        }
+
+        $this->delete('/settings/profile', ['password' => 'password'])->assertSessionHasErrors('password');
+
+        $this->assertModelExists($this->user);
+        $this->assertAuthenticatedAs($this->user);
+    }
+
+    public function test_a_site_admin_can_delete_their_account_when_there_is_another(): void
+    {
+        UserRole::create(['user_id' => $this->user->id, 'role_id' => Role::SITE_ADMIN]);
+        User::factory()->withRole()->create();
+
+        $this->delete('/settings/profile', ['password' => 'password'])->assertSessionHasNoErrors()->assertRedirect('/');
+
+        $this->assertModelMissing($this->user);
+        $this->assertGuest();
+    }
+
+    public function test_event_and_club_admins_can_delete_their_accounts(): void
+    {
+        $club = Club::forceCreate(['name' => 'Home club', 'club_type' => 1, 'active' => true]);
+
+        foreach ([['role_id' => Role::EVENT_ADMIN], ['role_id' => Role::CLUB_ADMIN, 'club_id' => $club->id]] as $role) {
+            $user = User::factory()->create();
+            UserRole::create(['user_id' => $user->id] + $role);
+
+            $this->actingAs($user)->delete('/settings/profile', ['password' => 'password'])->assertSessionHasNoErrors()->assertRedirect('/');
+
+            $this->assertModelMissing($user);
+        }
     }
 
     public function test_the_security_page_asks_for_the_password_first(): void

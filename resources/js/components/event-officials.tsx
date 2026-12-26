@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { raisedFieldClass } from '@/lib/field-styles';
 
 type RefereeTest = { id: number; name: string };
@@ -58,14 +59,18 @@ export function EventOfficials({ eventId }: { eventId: number }) {
     const [notScheduled, setNotScheduled] = useState(false);
     const [sort, setSort] = useState<Sort>({ column: 'name', direction: 1 });
 
+    const [loadError, trackLoad] = useLoadError('The officials');
+
     useEffect(() => {
-        api<{ tests: RefereeTest[]; people: Person[] }>(
-            `/api/events/${eventId}/officials`,
-        ).then(setData);
-    }, [eventId]);
+        trackLoad(
+            api<{ tests: RefereeTest[]; people: Person[] }>(
+                `/api/events/${eventId}/officials`,
+            ).then(setData),
+        );
+    }, [eventId, trackLoad]);
 
     if (data === null) {
-        return null;
+        return <LoadError message={loadError} />;
     }
 
     const needle = query.trim().toLowerCase();

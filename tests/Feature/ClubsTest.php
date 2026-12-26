@@ -78,11 +78,38 @@ class ClubsTest extends TestCase
         Storage::disk('public')->assertExists(Club::find($id)->logo);
         $this->assertSame('Bristol Bears', Team::where('club_id', $id)->sole()->name);
         $this->assertTrue($this->player->hasRole(Role::CLUB_ADMIN, $id));
-        $this->assertSame($this->admin->id, (int) ClubUser::where('club_id', $id)->sole()->user_id);
+        $this->assertEqualsCanonicalizing([$this->admin->id, $this->player->id], ClubUser::where('club_id', $id)->pluck('user_id')->all());
 
         // A person belongs to one club, so making a second leaves them where they are.
         $second = $this->postJson('/api/clubs', $this->details(['name' => 'Second club']))->assertCreated()->json('id');
         $this->assertFalse(ClubUser::where('club_id', $second)->exists());
+    }
+
+    public function test_an_admin_who_is_already_in_a_club_is_refused_and_nothing_is_left_behind(): void
+    {
+        ClubUser::create(['club_id' => $this->other->id, 'user_id' => $this->player->id]);
+
+        $this->actingAs($this->admin)
+            ->postJson('/api/clubs', $this->details(['admin_id' => $this->player->id, 'logo' => $this->logo()]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.admin_id.0', 'That player is already associated with a club.');
+
+        $this->assertSame(2, Club::count());
+        $this->assertSame(0, Team::count());
+        $this->assertFalse(UserRole::where('user_id', $this->player->id)->exists());
+        $this->assertSame($this->other->id, (int) ClubUser::sole()->club_id);
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_a_creator_who_makes_themselves_club_admin_is_a_member_once(): void
+    {
+        $id = $this->actingAs($this->admin)
+            ->postJson('/api/clubs', $this->details(['admin_id' => $this->admin->id]))
+            ->assertCreated()
+            ->json('id');
+
+        $this->assertSame($this->admin->id, (int) ClubUser::where('club_id', $id)->sole()->user_id);
+        $this->assertTrue(UserRole::where(['role_id' => Role::CLUB_ADMIN, 'club_id' => $id, 'user_id' => $this->admin->id])->exists());
     }
 
     public function test_only_site_admins_create_clubs(): void

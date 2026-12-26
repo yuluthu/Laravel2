@@ -13,6 +13,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -87,19 +88,67 @@ class EventsTest extends TestCase
     public function test_the_event_logo_is_replaced_by_its_admins_only(): void
     {
         Storage::fake('public');
-        $url = "/api/events/{$this->event->id}/logo";
-        $png = fn () => ['logo' => UploadedFile::fake()->create('logo.png', 10, 'image/png')];
+        $url = "/api/events/{$this->event->id}";
+        $save = fn (array $logo = []) => $this->patchJson($url, $logo + [
+            'name' => 'Spring cup', 'event_type' => 1, 'date_start' => now()->toDateString(), 'date_end' => now()->toDateString(), 'pitches' => 1, 'timeouts' => 1,
+        ]);
+        $file = fn (string $name = 'logo.png', string $type = 'image/png', int $kilobytes = 10) => ['logo' => UploadedFile::fake()->create($name, $kilobytes, $type)];
 
-        $this->actingAs($this->player)->postJson($url, $png())->assertForbidden();
+        $this->actingAs($this->player);
+        $save($file())->assertForbidden();
+        $this->assertSame([], Storage::disk('public')->allFiles());
 
-        $this->actingAs($this->admin)->postJson($url, $png())->assertOk();
+        $this->actingAs($this->admin);
+        $save($file())->assertNoContent();
         $first = $this->event->fresh()->logo;
-        $second = $this->postJson($url, $png())->assertOk()->json('logo');
-        $this->assertSame('/storage/'.$this->event->fresh()->logo, $second);
+        $save($file())->assertNoContent();
+        $second = $this->event->fresh()->logo;
         Storage::disk('public')->assertMissing($first);
-        Storage::disk('public')->assertExists($this->event->fresh()->logo);
+        Storage::disk('public')->assertExists($second);
+        $this->getJson($url)->assertJsonPath('event.logo', '/storage/'.$second);
 
-        $this->postJson($url)->assertJsonValidationErrors('logo');
+        $save($file('logo.svg', 'image/svg+xml'))->assertJsonValidationErrors('logo');
+        $save($file(kilobytes: 2049))->assertJsonValidationErrors('logo');
+        // Saving without a file keeps the logo.
+        $save()->assertNoContent();
+        $this->assertSame($second, $this->event->fresh()->logo);
+        Storage::disk('public')->assertExists($second);
+    }
+
+    public function test_an_events_page_takes_no_more_queries_with_more_teams(): void
+    {
+        $queries = 0;
+        $roleQueries = 0;
+        DB::listen(function ($query) use (&$queries, &$roleQueries) {
+            $queries++;
+            $roleQueries += (int) str_contains($query->sql, 'user_roles');
+        });
+        $count = function () use (&$queries) {
+            $queries = 0;
+            $this->getJson("/api/events/{$this->event->id}")->assertOk();
+
+            return $queries;
+        };
+        $this->signUp($this->home, $this->away);
+
+        $asGuest = $count();
+        $this->assertSame(0, $roleQueries);
+        // A fresh copy each time, as is_admin is remembered on the user.
+        $asMember = function () use ($count) {
+            $this->actingAs($this->player->fresh());
+
+            return $count();
+        };
+        $withTwoTeams = $asMember();
+
+        foreach (range(1, 10) as $i) {
+            $club = Club::forceCreate(['name' => "Club {$i}", 'club_type' => 1, 'active' => true]);
+            $this->signUp(Team::forceCreate(['name' => "Team {$i}", 'club_id' => $club->id]));
+        }
+
+        $this->assertSame($withTwoTeams, $asMember());
+        $this->app['auth']->forgetGuards();
+        $this->assertSame($asGuest, $count());
     }
 
     public function test_teams_sign_up_once_and_only_until_the_event_starts(): void

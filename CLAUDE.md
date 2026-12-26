@@ -43,7 +43,7 @@ gets the board payload server-side from `BoardController::payload()`.
   the Echo socket id (`X-Socket-ID`), turns 422 responses into `ApiError.errors` (first message per
   field), and fakes PATCH/PUT/DELETE as POST with `X-HTTP-METHOD-OVERRIDE` when the body is
   `FormData` (logo uploads). `Query()` in `api/Query.ts` is the plain GET helper.
-- `@tanstack/react-query` is installed but pages use `useState`/`useEffect` + `api()`.
+- Pages load their data with `useState`/`useEffect` + `api()`.
 - `resources/js/app.tsx` picks layouts by page name: `auth/*` and `settings/*` have one, every other
   page returns `null` and renders the header itself, usually through `components/page.tsx`.
 - Shared pieces to reuse: `PillButton`, `Tabs`, `Page`, `ClubMark`, `lib/field-styles.ts`,
@@ -93,7 +93,8 @@ score but not the event list.
 The timekeeper's device is trusted when it loses its connection. Every press on the game page goes
 through one stored queue, `resources/js/lib/scoring.ts` (`createScoring`), shown at once and sent in
 order until it arrives. The device gives each event its id (`game_events.client_id`), which is the
-`id` the API returns. A change made offline carries `seen` (the last `game_changes` id it knew);
+`id` the API returns. A change made offline, or refused because the scorer was signed out (401/419),
+carries `seen` (the last `game_changes` id it knew);
 `GamesController::authoriseScoring()` then goes by when it was made, and calls `flagGame()` when an
 admin should check the result: `games.attention` plus a `GameNeedsAttention` notification.
 If the game had finished without the device knowing (`playing`), its changes go to `held_changes`
