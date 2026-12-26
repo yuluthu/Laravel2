@@ -15,6 +15,7 @@ use App\Models\UserRole;
 use App\Support\ClubAccess;
 use App\Support\GameScores;
 use App\Support\Logo;
+use App\Support\Stream;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -47,7 +48,7 @@ class EventsController extends Controller
     public function show(Request $request, int $event, GamesController $games): JsonResponse
     {
         $record = Event::where('id', $event)
-            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches', 'timeouts']);
+            ->first(['id', 'name', 'logo', 'event_type', 'date_start', 'date_end', 'pitches', 'timeouts', 'pitch_streams']);
 
         abort_if($record === null, 404);
 
@@ -105,6 +106,8 @@ class EventsController extends Controller
                 'date_end' => substr((string) $record->date_end, 0, 10),
                 'pitches' => (int) $record->pitches,
                 'timeouts' => (int) $record->timeouts,
+                // Stream links by pitch, as entered, for the admins who can change them.
+                'streams' => $canEdit ? (object) $record->pitch_streams : null,
             ],
             'teams' => $teams,
             'canEdit' => $canEdit,
@@ -411,9 +414,9 @@ class EventsController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, int $event): JsonResponse
+    public function update(Request $request, int $event, GamesController $gamesController): JsonResponse
     {
-        $record = Event::where('id', $event)->first(['id', 'logo', 'date_start', 'date_end']);
+        $record = Event::where('id', $event)->first(['id', 'logo', 'date_start', 'date_end', 'pitch_streams']);
 
         abort_if($record === null, 404);
 
@@ -434,6 +437,9 @@ class EventsController extends Controller
             'date_end' => ['required', 'date', 'after_or_equal:date_start'],
             'pitches' => ['required', 'integer', 'min:'.max(1, $inUse), 'max:50'],
             'timeouts' => ['required', 'integer', 'min:0', 'max:99'],
+            // By pitch number.
+            'streams' => ['sometimes', 'array'],
+            'streams.*' => Stream::rules(),
             'logo' => Logo::rules(),
         ], [
             'pitches.min' => $inUse > 1 ? "A game is on pitch {$inUse}, so there must be at least {$inUse} pitches." : 'There must be at least 1 pitch.',
@@ -459,6 +465,8 @@ class EventsController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
+        $oldStreams = $record->pitch_streams ?? [];
+        $streams = array_intersect_key(array_filter($data['streams'] ?? $oldStreams), array_flip(range(1, (int) $data['pitches'])));
         $logo = Logo::store($request, 'events');
 
         Event::where('id', $event)->update([
@@ -469,11 +477,20 @@ class EventsController extends Controller
             'date_end' => $data['date_end'],
             'pitches' => (int) $data['pitches'],
             'timeouts' => (int) $data['timeouts'],
+            'pitch_streams' => $streams === [] ? null : $streams,
         ]);
 
         if ($logo !== null) {
             Logo::delete($record->logo);
         }
+
+        // People already watching a game there get the new link; everyone else gets it when they open one.
+        Game::where('event_id', (string) $event)
+            ->whereIn('pitch', array_keys(array_diff_assoc($streams, $oldStreams) + array_diff_assoc($oldStreams, $streams)))
+            ->whereNotNull('started_at')
+            ->whereNull('finished_at')
+            ->pluck('id')
+            ->each(fn ($id) => $gamesController->broadcastGame($event, (int) $id));
 
         return response()->json(null, 204);
     }

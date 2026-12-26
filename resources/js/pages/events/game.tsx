@@ -31,6 +31,8 @@ import {
 import type { GameClockState } from '@/components/game-clock';
 import { GameOfficials } from '@/components/game-officials';
 import { PillButton } from '@/components/pill-button';
+import { StreamLink } from '@/components/stream-link';
+import type { StreamLinks } from '@/components/stream-link';
 import { Tabs } from '@/components/tabs';
 import {
     cancelledCards,
@@ -214,9 +216,12 @@ function gameEventLabel(gameEvent: GameEvent): string {
 export default function EventGame({
     eventId,
     gameId,
+    watching = false,
 }: {
     eventId: number;
     gameId: number;
+    // The stream's page: the same live game under a player, with nothing to score or manage.
+    watching?: boolean;
 }) {
     const [eventName, setEventName] = useState('Event');
     // Timeouts each team gets per game at this event.
@@ -244,6 +249,10 @@ export default function EventGame({
     const [reopened, setReopened] = useState(false);
     // Waiting for a second press to throw the held changes away, up to this one: any later one asks again.
     const [discarding, setDiscarding] = useState<number | null>(null);
+    // The player's address; null while there's nothing to watch.
+    const [stream, setStream] = useState<string | null>(null);
+    // Admins only.
+    const [streamLinks, setStreamLinks] = useState<StreamLinks | null>(null);
     const [pageError, setPageError] = useState<string | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [adminError, setAdminError] = useState<string | null>(null);
@@ -317,7 +326,9 @@ export default function EventGame({
               }
             : scoring;
     // A reopened game is only for looking at: the buttons change the real one.
-    const canEdit = canScore && !draft;
+    const canEdit = canScore && !draft && !watching;
+    const needsChecking =
+        !watching && ((attention?.length ?? 0) > 0 || held.length > 0);
     const outcome = gameOutcome(gameEvents);
     const game = loaded && {
         ...loaded,
@@ -350,6 +361,8 @@ export default function EventGame({
             event: { id: number; name: string; timeouts: number };
             game: Game;
             targetScore: number | null;
+            stream: string | null;
+            streamLinks: StreamLinks | null;
             canEdit: boolean;
             canClaim: boolean;
             timekeeper: { code: string; name: string | null } | null;
@@ -386,6 +399,8 @@ export default function EventGame({
             setLastHeld(data.held?.at(-1)?.held_id ?? 0);
             setSentToAdmins(data.sentToAdmins);
             setLoadedTarget(data.targetScore);
+            setStream(data.stream);
+            setStreamLinks(data.streamLinks);
             setAttention(data.attention);
             setCanScore(data.canEdit);
             setCanClaim(data.canClaim);
@@ -1043,11 +1058,26 @@ export default function EventGame({
                     >
                         <Link
                             href={eventShow(eventId)}
-                            className="text-sm text-[var(--tl-primary)] hover:text-ink"
+                            className="mr-auto text-sm text-[var(--tl-primary)] hover:text-ink"
                         >
                             {eventName}
                         </Link>
-                        {timekeeper && (
+                        {(watching || stream) && (
+                            <Link
+                                href={`/events/${eventId}/games/${gameId}${watching ? '' : '/stream'}`}
+                                className="text-sm font-semibold text-[var(--tl-primary)] hover:text-ink"
+                            >
+                                {watching ? 'Back to game' : 'View stream'}
+                            </Link>
+                        )}
+                        {!watching && streamLinks && (
+                            <StreamLink
+                                url={url}
+                                links={streamLinks}
+                                onSaved={reload}
+                            />
+                        )}
+                        {!watching && timekeeper && (
                             <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--tl-faded)]">
                                 <span>
                                     Code{' '}
@@ -1075,8 +1105,7 @@ export default function EventGame({
                             </p>
                         )}
                     </div>
-                    {((attention && attention.length > 0) ||
-                        held.length > 0) && (
+                    {needsChecking && (
                         <section className="mt-6 rounded-2xl border border-amber-300/50 p-5">
                             <h2 className="font-semibold">
                                 {draft
@@ -1171,6 +1200,28 @@ export default function EventGame({
                         onSelect={setTab}
                         className={focusHidden}
                     />
+                    {watching &&
+                        game &&
+                        (stream ? (
+                            <iframe
+                                // A new link gets a new frame, so Back leaves the page rather than stepping back to the old video.
+                                key={stream}
+                                src={stream}
+                                title={`Stream of ${game.team_a.name} v ${game.team_b.name}`}
+                                allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                                // YouTube refuses to play without knowing the site.
+                                referrerPolicy="strict-origin-when-cross-origin"
+                                // Short enough to keep the score in view below it.
+                                className={`mx-auto mt-6 aspect-video w-full max-w-[calc(45vh*16/9)] rounded-3xl max-md:rounded-xl ${focus ? 'max-md:mt-0' : ''}`}
+                            />
+                        ) : (
+                            <p
+                                role="status"
+                                className="mt-6 text-center text-sm text-[var(--tl-faded)]"
+                            >
+                                There is no stream for this game at the moment.
+                            </p>
+                        ))}
                     {tab === 'officials' && (
                         <GameOfficials eventId={eventId} gameId={gameId} />
                     )}
@@ -1365,7 +1416,7 @@ export default function EventGame({
                                     admins, who can reopen the game.
                                 </p>
                             )}
-                            {canClaim && (
+                            {canClaim && !watching && (
                                 <form
                                     onSubmit={claimGame}
                                     className="mt-6 flex flex-col items-center gap-2"
