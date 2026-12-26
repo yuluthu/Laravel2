@@ -1,0 +1,4 @@
+# Files Git ignores that a new worktree needs. Then run: php artisan worktree:setup
+/.env
+/vendor/
+/node_modules/
