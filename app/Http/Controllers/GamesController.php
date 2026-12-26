@@ -145,6 +145,8 @@ class GamesController extends Controller
      */
     private function authoriseScoring(Request $request, int $event, int $game): CarbonImmutable
     {
+        abort_unless(Game::where('id', $game)->where('event_id', (string) $event)->exists(), 404);
+
         $data = $request->validate([
             // How long ago it was made, not when: the device's own clock may be wrong. At most 30 days.
             'ago' => ['sometimes', 'integer', 'min:0', 'max:2592000000'],
@@ -559,10 +561,6 @@ class GamesController extends Controller
     public function destroyGameEvent(Request $request, int $event, int $game, int $gameEvent): JsonResponse
     {
         $at = $this->authoriseScoring($request, $event, $game);
-        abort_unless(
-            Game::where('id', $game)->where('event_id', (string) $event)->exists(),
-            404,
-        );
 
         if ($this->shouldHold($request, $game)) {
             return $this->hold($request, $event, $game, $at, 'remove', ['id' => $gameEvent]);

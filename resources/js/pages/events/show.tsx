@@ -1229,9 +1229,10 @@ function PlayerStatList({
                                 className="flex items-center justify-between gap-3 py-3"
                             >
                                 <span className="flex min-w-0 items-center gap-3">
-                                    <ClubLogo
+                                    <ClubMark
                                         logo={player.club_logo}
                                         name={player.team_name ?? player.name}
+                                        size="sm"
                                     />
                                     <span className="truncate">
                                         {player.name}
@@ -1278,9 +1279,10 @@ function TeamStats({ teams }: { teams: StatTeam[] | null }) {
                             className="flex items-center justify-between gap-3 py-3"
                         >
                             <span className="flex min-w-0 items-center gap-3">
-                                <ClubLogo
+                                <ClubMark
                                     logo={team.club_logo}
                                     name={team.name}
+                                    size="sm"
                                 />
                                 <span className="truncate">{team.name}</span>
                             </span>
@@ -1297,26 +1299,6 @@ function TeamStats({ teams }: { teams: StatTeam[] | null }) {
                 </ul>
             )}
         </section>
-    );
-}
-
-function ClubLogo({ logo, name }: { logo: string | null; name: string }) {
-    if (!logo) {
-        return (
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink/10 text-sm font-semibold">
-                {name.slice(0, 1)}
-            </span>
-        );
-    }
-
-    return (
-        <span className="grid size-10 max-h-10 min-h-10 max-w-10 min-w-10 shrink-0 place-items-center overflow-hidden rounded-xl">
-            <img
-                src={logo}
-                alt=""
-                className="h-full max-h-full w-full max-w-full object-contain"
-            />
-        </span>
     );
 }
 
@@ -1435,13 +1417,11 @@ function RosterCard({
             <div className="shrink-0">
                 <div className="flex items-center gap-3">
                     {roster.club_logo && (
-                        <span className="grid size-10 max-h-10 min-h-10 max-w-10 min-w-10 shrink-0 place-items-center overflow-hidden rounded-xl">
-                            <img
-                                src={roster.club_logo}
-                                alt=""
-                                className="h-full max-h-full w-full max-w-full object-contain"
-                            />
-                        </span>
+                        <ClubMark
+                            logo={roster.club_logo}
+                            name={roster.team_name}
+                            size="sm"
+                        />
                     )}
                     <div className="min-w-0">
                         <h2 className="text-lg font-semibold">

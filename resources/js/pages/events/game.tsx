@@ -571,12 +571,17 @@ export default function EventGame({
             setReopened(true);
         });
 
+    const clearHeldChanges = () =>
+        api(`${url}/attention`, {
+            method: 'DELETE',
+            body: { used: lastHeld, reasons: attention ?? [] },
+        });
+
     const acceptHeldChanges = () =>
         adminAction(async () => {
             setReopened(false);
 
-            // Only what has arrived may be cleared from the server.
-            if (!(await scoring.adopt(held))) {
+            if (!(await scoring.adopt(held, clearHeldChanges))) {
                 setAdminError(
                     'Not all of these changes were saved. They are still kept, so you can reopen the game to try again or throw them away.',
                 );
@@ -584,10 +589,6 @@ export default function EventGame({
                 return;
             }
 
-            await api(`${url}/attention`, {
-                method: 'DELETE',
-                body: { used: lastHeld, reasons: attention ?? [] },
-            });
             reload();
         });
 
@@ -595,8 +596,7 @@ export default function EventGame({
         adminAction(async () => {
             setDiscarding(null);
 
-            // Left from trying to use them, so they would still reach the game.
-            if (scoring.waiting.length > 0) {
+            if (!(await scoring.discardHeld(clearHeldChanges))) {
                 setAdminError(
                     'Changes to this game are still waiting on this device: see below. Once they have been sent or thrown away, try again.',
                 );
@@ -604,10 +604,6 @@ export default function EventGame({
                 return;
             }
 
-            await api(`${url}/attention`, {
-                method: 'DELETE',
-                body: { used: lastHeld, reasons: attention ?? [] },
-            });
             setReopened(false);
             reload();
         });
@@ -873,20 +869,11 @@ export default function EventGame({
                             className={`flex items-center justify-between gap-2 ${released ? 'line-through opacity-60' : ''}`}
                         >
                             <span className="shrink-0 sm:hidden">
-                                {side.club_logo ? (
-                                    <img
-                                        src={side.club_logo}
-                                        alt=""
-                                        className="size-6 rounded-md object-contain"
-                                    />
-                                ) : (
-                                    <span className="grid size-6 place-items-center rounded-md bg-ink/10 text-xs font-semibold text-[var(--tl-text)]">
-                                        {(side.club_name ?? side.name).slice(
-                                            0,
-                                            1,
-                                        )}
-                                    </span>
-                                )}
+                                <ClubMark
+                                    logo={side.club_logo}
+                                    name={side.club_name ?? side.name}
+                                    size="xs"
+                                />
                             </span>
                             {releasing === card.id && !released ? (
                                 <span className="font-semibold">Confirm?</span>
@@ -1734,7 +1721,7 @@ function DismissButton({ onClick }: { onClick: () => void }) {
 }
 
 // The flag can only be caught once this much game time has passed. Keep in
-// sync with FLAG_CATCH_MINUTE in EventsController.
+// sync with FLAG_CATCH_MINUTE in GamesController.
 const flagCatchMinute = 20;
 
 const gameEventButtons: {

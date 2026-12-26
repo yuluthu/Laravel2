@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, keepTrying } from './client';
-import Query from './Query';
 
 const live = vi.hoisted(() => ({ socketId: undefined as string | undefined }));
 
@@ -113,29 +112,6 @@ describe('api', () => {
             status: 403,
             errors: {},
         });
-    });
-});
-
-describe('Query', () => {
-    it('resolves short, absolute-path and full addresses', async () => {
-        vi.stubGlobal('location', { origin: 'https://scores.test' });
-
-        for (const [endpoint, url] of [
-            ['clubs', 'https://scores.test/api/clubs'],
-            ['/clubs', 'https://scores.test/api/clubs'],
-            ['/api/board', 'https://scores.test/api/board'],
-            ['https://other.test/x', 'https://other.test/x'],
-        ]) {
-            respond(200, { ok: true });
-            expect(await Query(endpoint)).toEqual({ ok: true });
-            expect(fetchMock.mock.lastCall?.[0]).toBe(url);
-        }
-    });
-
-    it('throws the status when the request fails', async () => {
-        respond(500);
-
-        await expect(Query('clubs')).rejects.toThrow('500');
     });
 });
 

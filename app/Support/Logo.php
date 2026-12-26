@@ -33,18 +33,11 @@ class Logo
         return $request->file('logo')->store($directory, 'public');
     }
 
-    public static function replace(Request $request, string $directory, ?string $current): ?string
+    /** For a logo that has been replaced: only once the new one is saved, or a failed save loses both. */
+    public static function delete(?string $path): void
     {
-        if (! $request->hasFile('logo')) {
-            return $current;
+        if ($path) {
+            Storage::disk('public')->delete($path);
         }
-
-        $path = $request->file('logo')->store($directory, 'public');
-
-        if ($current) {
-            Storage::disk('public')->delete($current);
-        }
-
-        return $path;
     }
 }

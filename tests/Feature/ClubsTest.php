@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Club;
 use App\Models\ClubUser;
+use App\Models\Event;
+use App\Models\EventRoster;
 use App\Models\Role;
 use App\Models\Team;
 use App\Models\User;
@@ -11,6 +13,7 @@ use App\Models\UserRole;
 use App\Support\UkPlaces;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -177,6 +180,24 @@ class ClubsTest extends TestCase
         Storage::disk('public')->assertExists($this->club->fresh()->logo);
     }
 
+    public function test_a_failed_save_keeps_the_old_logo_file(): void
+    {
+        $old = $this->logo()->store('clubs', 'public');
+        $this->club->forceFill(['logo' => $old])->save();
+        DB::beforeExecuting(function (string $query) {
+            throw_if(str_starts_with($query, 'update "clubs"'), 'The database is down.');
+        });
+
+        $this->actingAs($this->clubAdmin)->postJson(
+            "/api/clubs/{$this->club->id}",
+            $this->details(['logo' => $this->logo()]),
+            ['X-HTTP-METHOD-OVERRIDE' => 'PATCH'],
+        )->assertServerError();
+
+        $this->assertSame($old, $this->club->fresh()->logo);
+        Storage::disk('public')->assertExists($old);
+    }
+
     public function test_a_club_admin_adds_and_removes_their_members(): void
     {
         $this->actingAs($this->clubAdmin);
@@ -191,6 +212,31 @@ class ClubsTest extends TestCase
         $this->deleteJson("/api/clubs/{$this->club->id}/{$member}")->assertNoContent();
         $this->deleteJson("/api/clubs/{$this->club->id}/{$member}")->assertNotFound();
         $this->assertFalse(ClubUser::where('user_id', $this->player->id)->exists());
+    }
+
+    public function test_leaving_a_club_ends_its_rosters_for_events_still_to_come(): void
+    {
+        $mine = Team::forceCreate(['name' => 'Home firsts', 'club_id' => $this->club->id]);
+        $theirs = Team::forceCreate(['name' => 'Other firsts', 'club_id' => $this->other->id]);
+        ClubUser::create(['club_id' => $this->club->id, 'user_id' => $this->player->id]);
+        $roster = function (string $event, int $days, Team $team, User $player) {
+            $date = today()->addDays($days);
+            $id = Event::forceCreate(['name' => $event, 'event_type' => 1, 'date_start' => $date, 'date_end' => $date])->id;
+
+            return EventRoster::create(['event_id' => $id, 'team_id' => $team->id, 'user_id' => $player->id])->id;
+        };
+        $roster('Tomorrow', 1, $mine, $this->player);
+        $kept = [
+            // Already played, or being played: its results are about that team.
+            $roster('Yesterday', -1, $mine, $this->player),
+            $roster('Today', 0, $mine, $this->player),
+            $roster('Another club', 2, $theirs, $this->player),
+            $roster('Another player', 3, $mine, $this->clubAdmin),
+        ];
+
+        $this->actingAs($this->clubAdmin)->deleteJson("/api/clubs/{$this->club->id}/users/{$this->player->id}")->assertNoContent();
+
+        $this->assertSame($kept, EventRoster::orderBy('id')->pluck('id')->all());
     }
 
     public function test_only_members_can_be_made_club_admin_and_leaving_the_club_ends_it(): void
