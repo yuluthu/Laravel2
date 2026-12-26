@@ -132,10 +132,12 @@ class AdminController extends Controller
         $holds = fn ($user, int $role) => ($globalRoles[$user->id] ?? collect())->contains('role_id', $role);
 
         return $query
-            ->get(['users.id', 'users.name', 'clubs.name as club_name'])
+            ->get(['users.id', 'users.name', 'users.email', 'clubs.name as club_name'])
             ->map(fn ($user) => [
                 'id' => (int) $user->id,
                 'name' => $user->name,
+                // Anyone can sign up under any name, so admins need it to tell people apart.
+                'email' => $user->email,
                 'is_admin' => $holds($user, Role::SITE_ADMIN),
                 'is_event_admin' => $holds($user, Role::EVENT_ADMIN),
                 'club_name' => $user->club_name,

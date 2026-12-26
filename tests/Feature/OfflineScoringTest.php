@@ -378,10 +378,11 @@ class OfflineScoringTest extends TestCase
             ->assertJsonPath('0.url', "/events/{$this->event->id}/games/{$this->game->id}")
             ->assertJsonPath('0.read', false);
 
-        $this->withoutVite()->get('/notifications')->assertInertia(fn ($page) => $page->component('notifications')->where('unreadNotifications', 1));
+        // Pages use the web guard; the API calls above leave Sanctum's as the default, which a real request wouldn't.
+        $this->withoutVite()->actingAs($this->eventAdmin, 'web')->get('/notifications')->assertInertia(fn ($page) => $page->component('notifications')->where('unreadNotifications', 1));
         $this->postJson('/api/notifications/read')->assertNoContent();
         $this->getJson('/api/notifications')->assertJsonPath('0.read', true);
-        $this->get('/notifications')->assertInertia(fn ($page) => $page->where('unreadNotifications', 0));
+        $this->actingAs($this->eventAdmin, 'web')->get('/notifications')->assertInertia(fn ($page) => $page->where('unreadNotifications', 0));
     }
 
     public function test_guests_have_no_notifications(): void

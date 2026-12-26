@@ -169,12 +169,17 @@ class RolesTest extends TestCase
 
         $choices = $this->actingAs($this->admin)->getJson("/api/events/{$event->id}")->json('adminChoices');
 
-        $this->assertSame(['id' => $player->id, 'name' => 'Zed Player', 'team' => 'Team', 'club' => 'Test club', 'past_admin' => false, 'global_role' => null], $choices[0]);
-        $this->assertSame(['id' => $pastAdmin->id, 'name' => 'Yan Past', 'team' => null, 'club' => null, 'past_admin' => true, 'global_role' => null], $choices[1]);
+        $this->assertSame(['id' => $player->id, 'name' => 'Zed Player', 'email' => $player->email, 'team' => 'Team', 'club' => 'Test club', 'past_admin' => false, 'global_role' => null], $choices[0]);
+        $this->assertSame(['id' => $pastAdmin->id, 'name' => 'Yan Past', 'email' => $pastAdmin->email, 'team' => null, 'club' => null, 'past_admin' => true, 'global_role' => null], $choices[1]);
         $this->assertFalse($choices[2]['past_admin']);
 
         UserRole::create(['user_id' => $pastAdmin->id, 'role_id' => Role::EVENT_ADMIN]);
         $this->actingAs($this->admin)->getJson("/api/events/{$event->id}")->assertJsonPath('adminChoices.1.global_role', 'Global event admin');
+
+        // Emails are for site admins only.
+        $this->actingAs($pastAdmin)->getJson("/api/events/{$event->id}")
+            ->assertJsonPath('adminChoices.0.name', 'Zed Player')
+            ->assertJsonPath('adminChoices.0.email', null);
     }
 
     public function test_only_site_and_club_admins_edit_rosters(): void
