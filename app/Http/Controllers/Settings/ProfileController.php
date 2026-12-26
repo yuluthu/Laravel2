@@ -8,13 +8,16 @@ use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\EventRoster;
 use App\Models\Game;
 use App\Models\RefereeTest;
+use App\Models\Role;
 use App\Models\UserRefereeTest;
+use App\Models\UserRole;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -77,6 +80,14 @@ class ProfileController extends Controller
     public function destroy(ProfileDeleteRequest $request): RedirectResponse
     {
         $user = $request->user();
+
+        $otherSiteAdmins = UserRole::where(['role_id' => Role::SITE_ADMIN, 'club_id' => null, 'event_id' => null])
+            ->where('user_id', '!=', $user->id);
+
+        // Deleting the last site admin would leave nobody able to make another.
+        if ($user->is_admin && $otherSiteAdmins->doesntExist()) {
+            throw ValidationException::withMessages(['password' => 'You are the only site admin. Make someone else a site admin first.']);
+        }
 
         Auth::logout();
 

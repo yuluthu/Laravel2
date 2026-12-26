@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { PillButton } from '@/components/pill-button';
 import { UserSearch } from '@/components/user-search';
 import { errorMessage } from '@/lib/save-errors';
@@ -82,8 +83,10 @@ export function GameOfficials({
     // Errors are shown under the position they came from.
     const [errors, setErrors] = useState<Record<number, string>>({});
 
+    const [loadError, trackLoad] = useLoadError('The officials');
+
     function load() {
-        return api<Officials>(url).then(setData);
+        return trackLoad(api<Officials>(url).then(setData));
     }
 
     useEffect(() => {
@@ -111,7 +114,7 @@ export function GameOfficials({
     }
 
     if (data === null) {
-        return null;
+        return <LoadError message={loadError} />;
     }
 
     return (
@@ -119,6 +122,7 @@ export function GameOfficials({
             <h2 className="text-sm font-medium tracking-wide text-[var(--tl-primary)] uppercase">
                 Officials
             </h2>
+            <LoadError message={loadError} />
             <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {data.positions.map((position) => {
                     const filled = data.officials.filter(
@@ -277,7 +281,10 @@ export function GameOfficials({
                                 </div>
                             )}
                             {errors[position.id] && (
-                                <p className="mt-2 text-sm text-red-200">
+                                <p
+                                    role="alert"
+                                    className="mt-2 text-sm text-red-200"
+                                >
                                     {errors[position.id]}
                                 </p>
                             )}

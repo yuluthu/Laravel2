@@ -11,6 +11,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Models\UserRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event as Events;
 use Tests\TestCase;
 
@@ -141,16 +142,58 @@ class HeldChangesTest extends TestCase
         $this->assertSame($before, [$event(), $stats()]);
     }
 
-    public function test_nobody_watching_is_sent_an_update_for_a_held_change(): void
+    public function test_open_pages_are_told_of_a_held_change_without_it_counting_as_a_game_change(): void
     {
+        $before = $this->load($this->admin)['lastChange'];
         Events::fake([GameUpdated::class]);
 
         $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(2)]))->assertAccepted();
-        Events::assertNotDispatched(GameUpdated::class);
 
-        // One that counts does.
-        $this->record($this->admin, ['client_id' => $this->deviceId(3), 'seen' => 99])->assertCreated();
-        Events::assertDispatched(GameUpdated::class);
+        Events::assertDispatchedTimes(GameUpdated::class, 1);
+        $this->assertSame($before, $this->load($this->admin)['lastChange']);
+    }
+
+    public function test_nothing_is_held_for_a_game_deleted_as_the_change_arrives(): void
+    {
+        // Asked twice whether it has finished: the second time is just before the change is put aside.
+        $asked = 0;
+        DB::listen(function ($query) use (&$asked) {
+            if (str_contains($query->sql, '"finished_at" is not null') && ++$asked === 2) {
+                Game::whereKey($this->game->id)->delete();
+            }
+        });
+
+        $this->putJson($this->url('/clock'), $this->offline(['elapsed' => 0, 'running' => true]))->assertNotFound();
+
+        $this->assertDatabaseEmpty('held_changes');
+    }
+
+    public function test_marking_as_checked_clears_only_the_reasons_that_were_showing(): void
+    {
+        $this->actingAs($this->sam)->patchJson($this->url("/events/{$this->card}"), ['shirt_number' => 9, 'seen' => $this->seen, 'playing' => false])->assertOk();
+        $showing = $this->load($this->admin)['attention'];
+        $this->assertCount(1, $showing);
+        // Arrives after the admin's page was loaded.
+        $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(2)]))->assertAccepted();
+        $unread = fn () => $this->admin->unreadNotifications()->get()->pluck('data.text')->all();
+        $missed = array_values(array_diff($this->load($this->admin)['attention'], $showing));
+        $this->assertCount(1, $missed);
+
+        $this->deleteJson($this->url('/attention'), ['reasons' => 'all'])->assertJsonValidationErrors('reasons');
+        $this->deleteJson($this->url('/attention'), ['reasons' => [1]])->assertJsonValidationErrors('reasons.0');
+        $this->deleteJson($this->url('/attention'), ['reasons' => []])->assertNoContent();
+        $this->assertCount(2, $this->load($this->admin)['attention']);
+        $this->assertCount(2, $unread());
+
+        // "Use this version for everyone" says what was showing too.
+        $this->deleteJson($this->url('/attention'), ['reasons' => $showing, 'used' => $this->held()[0]['held_id']])->assertNoContent();
+        $this->assertSame($missed, $this->load($this->admin)['attention']);
+        $this->assertSame($missed, $unread());
+        $this->assertSame([], $this->held());
+
+        $this->deleteJson($this->url('/attention'), ['reasons' => $missed])->assertNoContent();
+        $this->assertNull($this->game->fresh()->attention);
+        $this->assertSame([], $unread());
     }
 
     public function test_a_change_that_makes_no_sense_is_refused_not_held(): void
@@ -248,6 +291,48 @@ class HeldChangesTest extends TestCase
         $this->assertSame([], $checked['attention']);
         $this->assertSame([$result['game'], $result['gameEvents'], $result['held']], [$checked['game'], $checked['gameEvents'], $checked['held']]);
         $this->assertSame(0, $this->admin->unreadNotifications()->count());
+    }
+
+    public function test_throwing_held_changes_away_leaves_the_finished_game_as_it_was(): void
+    {
+        $goal = $this->offline(['client_id' => $this->deviceId(2)]);
+        $before = $this->load($this->admin);
+        $this->record($this->sam, $goal)->assertAccepted();
+        $shown = $this->load($this->admin);
+        // Arrives after the admin's page was loaded.
+        $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(3)]))->assertAccepted();
+
+        // What "Throw away" sends: "Use this version for everyone" without its changes.
+        $this->actingAs($this->admin)->deleteJson($this->url('/attention'), ['used' => $shown['held'][0]['held_id'], 'reasons' => $shown['attention']])->assertNoContent();
+        $this->assertSame([$this->deviceId(3)], array_column($this->held(), 'client_id'));
+
+        $this->deleteJson($this->url('/attention'), ['used' => $this->held()[0]['held_id'], 'reasons' => []])->assertNoContent();
+        $this->assertSame($before, $this->load($this->admin));
+        $this->assertFalse($this->load($this->sam)['sentToAdmins']);
+        $this->assertSame(0, $this->admin->unreadNotifications()->count());
+    }
+
+    public function test_open_pages_are_told_when_held_changes_go_so_no_other_admin_can_use_them(): void
+    {
+        $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(2)]))->assertAccepted();
+        $used = $this->held()[0]['held_id'];
+        Events::fake([GameUpdated::class]);
+
+        $this->deleteJson($this->url('/attention'), ['used' => $used])->assertNoContent();
+
+        Events::assertDispatchedTimes(GameUpdated::class, 1);
+    }
+
+    public function test_changes_that_arrive_after_others_were_thrown_away_are_held_and_the_admins_told_again(): void
+    {
+        $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(2)]))->assertAccepted();
+        $this->actingAs($this->admin)->deleteJson($this->url('/attention'), ['used' => $this->held()[0]['held_id']])->assertNoContent();
+
+        $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(3)]))->assertAccepted();
+
+        $this->assertSame([$this->deviceId(3)], array_column($this->held(), 'client_id'));
+        $this->assertCount(1, $this->load($this->admin)['attention']);
+        $this->assertSame(1, $this->admin->unreadNotifications()->count());
     }
 
     public function test_only_this_events_admins_see_or_clear_held_changes(): void

@@ -15,7 +15,9 @@ timekeeper's device keeps scoring, and what it recorded counts when it reconnect
   releases and removals. The queue is sent in order, and again every two seconds until it arrives.
 - The queue is saved in the browser per user and game, so it survives a refresh or a closed tab.
 - Until the queue is sent, the device works out the target score and the end of the game itself.
-- Changes the server refuses are kept and listed, with "Try again" and "Discard".
+- Changes the server refuses are kept and listed, with "Try again" and "Throw away".
+- Being signed out is treated the same, even with a signal: the changes are kept, then sent as made when
+  they were pressed, after signing in and opening the game again.
 - Not covered: opening or refreshing the page still needs signal.
 
 ## On the server
@@ -30,6 +32,7 @@ timekeeper's device keeps scoring, and what it recorded counts when it reconnect
   says whether the game was still going on its screen (`playing`), so a game it finished itself isn't held.
 - Admins can press "Reopen game" to see the score, clock and events with the held changes in, on their own
   screen only. "Use this version for everyone" sends them as the admin's own trusted changes.
+  "Throw away" deletes them for good and leaves the finished game as it is.
 - The two-hour limit goes by when the change was made. A dishonest timekeeper could fake that time;
   accepted, because the game is flagged.
 - Always checked: that the person runs this game.
@@ -44,7 +47,7 @@ A game is flagged, with the reason, when changes made offline
 
 A short drop in signal with nothing to check flags nothing. Each new reason sends an in-app notification
 to the event's admins (event admins for that event or all events; site admins if there are none). The
-flag stays on the event page and game page until an admin marks it as checked, which also clears that
-game's notifications for everyone.
+flag stays on the event page and game page until an admin marks it as checked. That clears only the
+reasons the admin was shown, and those reasons' notifications for everyone.
 
 No email or phone push.

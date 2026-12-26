@@ -7,12 +7,15 @@ use App\Models\Event;
 use App\Models\EventRoster;
 use App\Models\EventTeam;
 use App\Models\Game;
+use App\Models\GameChange;
 use App\Models\GameEvent;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\GameClock;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event as Events;
 use Illuminate\Support\Facades\Exceptions;
 use RuntimeException;
@@ -40,7 +43,7 @@ class GamesTest extends TestCase
 
         $this->admin = User::factory()->withRole()->create();
         $this->player = User::factory()->create(['name' => 'Pat Player']);
-        $this->event = Event::forceCreate(['name' => 'Cup', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);
+        $this->event = Event::forceCreate(['name' => 'Cup', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()->addDay()]);
         $this->home = Team::forceCreate(['name' => 'Home', 'club_id' => 0]);
         $this->away = Team::forceCreate(['name' => 'Away', 'club_id' => 0]);
         foreach ([$this->home, $this->away] as $team) {
@@ -126,11 +129,132 @@ class GamesTest extends TestCase
         $this->assertEquals($started, $this->game->fresh()->started_at);
     }
 
+    public function test_a_game_is_fixed_once_anything_is_recorded(): void
+    {
+        $this->actingAs($this->admin);
+        $refused = function () {
+            $this->patchJson($this->url(), $this->fixture(['team_a_id' => $this->away->id, 'team_b_id' => $this->home->id]))
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.start_time.0', 'This game has started, so it can no longer be edited.');
+            $this->assertSame($this->home->id, (int) $this->game->fresh()->team_a_id);
+        };
+
+        // A goal without the clock ever starting, until it is taken back.
+        $goal = $this->record()->assertCreated()->json('id');
+        $refused();
+        $this->deleteJson($this->url("/events/{$goal}"))->assertNoContent();
+
+        $this->game->forceFill(['finished_at' => now()])->save();
+        $refused();
+
+        $this->game->forceFill(['finished_at' => null])->save();
+        $this->patchJson($this->url(), $this->fixture())->assertOk();
+    }
+
     public function test_an_admin_deletes_a_game(): void
     {
         $this->actingAs($this->admin)->deleteJson($this->url())->assertNoContent();
         $this->assertModelMissing($this->game);
         $this->deleteJson($this->url())->assertNotFound();
+    }
+
+    public function test_a_game_started_by_mistake_can_be_deleted_once_its_clock_is_stopped(): void
+    {
+        $this->actingAs($this->admin);
+        $this->clock(0, true)->assertNoContent();
+
+        $this->deleteJson($this->url())
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.game.0', "This game's clock is running. Stop it before removing the game.");
+        $this->assertModelExists($this->game);
+
+        $this->clock(5000, false)->assertNoContent();
+        $this->assertNotNull($this->game->fresh()->started_at);
+        $this->deleteJson($this->url())->assertNoContent();
+        $this->assertModelMissing($this->game);
+    }
+
+    public function test_a_game_with_a_result_cannot_be_deleted(): void
+    {
+        $this->actingAs($this->admin);
+        $refused = function () {
+            $this->deleteJson($this->url())
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.game.0', 'This game has started, so it can no longer be removed.');
+            $this->assertModelExists($this->game);
+        };
+
+        // A goal without the clock ever starting, until it is taken back.
+        $goal = $this->record()->assertCreated()->json('id');
+        $refused();
+        $this->assertSame(1, GameEvent::where('reverted', 0)->count());
+        $this->deleteJson($this->url("/events/{$goal}"))->assertNoContent();
+
+        $this->game->forceFill(['finished_at' => now()])->save();
+        $refused();
+        $this->assertSame(1, GameEvent::count());
+
+        $this->game->forceFill(['finished_at' => null])->save();
+        $this->deleteJson($this->url())->assertNoContent();
+        $this->assertModelMissing($this->game);
+        $this->assertSame(0, GameEvent::count());
+    }
+
+    /** Runs $change once, right after the first query that starts like this: another request getting in between. */
+    private function meanwhile(string $query, Closure $change): void
+    {
+        DB::listen(function ($ran) use ($query, &$change) {
+            if ($change !== null && str_starts_with($ran->sql, $query)) {
+                [$now, $change] = [$change, null];
+                $now();
+            }
+        });
+    }
+
+    public function test_a_goal_sent_as_the_teams_are_swapped_is_refused(): void
+    {
+        $this->actingAs($this->admin);
+        $other = Team::forceCreate(['name' => 'Other', 'club_id' => 0]);
+
+        foreach ([[], ['seen' => 99]] as $offline) {
+            $this->game->forceFill(['team_a_id' => $this->home->id])->save();
+            $this->meanwhile('select "id", "team_a_id"', fn () => Game::whereKey($this->game->id)->update(['team_a_id' => $other->id]));
+
+            $this->record($offline)->assertJsonPath('errors.team_id.0', 'The selected team id is invalid.');
+            $this->assertSame(0, GameEvent::count());
+        }
+
+        // The same message as a team that was never in it.
+        $this->record()->assertJsonPath('errors.team_id.0', 'The selected team id is invalid.');
+    }
+
+    public function test_a_change_sent_as_its_game_is_deleted_leaves_nothing_behind(): void
+    {
+        $card = fn () => GameEvent::create(['game_id' => $this->game->id, 'team_id' => $this->home->id, 'type_id' => GameEvent::YELLOW_CARD, 'reverted' => 0])->id;
+        $sends = [
+            'goal' => ['select "id", "team_a_id"', fn () => $this->record()],
+            'offline goal' => ['select "id", "team_a_id"', fn () => $this->record(['seen' => 99])],
+            'clock' => ['update "games"', fn () => $this->clock(0, true)],
+            'claim' => ['update "games"', fn () => $this->postJson($this->url('/timekeeper'), ['code' => $this->game->timekeeper_code])],
+            'unlock' => ['update "games"', fn () => $this->deleteJson($this->url('/timekeeper'))],
+            'edit' => ['update "game_events"', fn () => $this->patchJson($this->url('/events/'.$card()), ['shirt_number' => 7])],
+            'release' => ['select "game_events"."id"', fn () => $this->postJson($this->url('/events/'.$card().'/release'))],
+            'removal' => ['update "game_events"', fn () => $this->deleteJson($this->url('/events/'.$card()))],
+        ];
+        $this->actingAs($this->admin);
+
+        foreach ($sends as $name => [$query, $send]) {
+            $this->game = Game::forceCreate(['event_id' => (string) $this->event->id, 'team_a_id' => $this->home->id, 'team_b_id' => $this->away->id, 'start_time' => now()]);
+            $this->meanwhile($query, function () {
+                foreach ([Game::where('id', $this->game->id), GameEvent::where('game_id', $this->game->id), GameChange::where('game_id', $this->game->id)] as $rows) {
+                    $rows->delete();
+                }
+            });
+
+            // Unlocking had already worked by then.
+            $this->assertSame($name === 'unlock' ? 204 : 404, $send()->status(), $name);
+            $this->assertSame([0, 0], [GameEvent::count(), GameChange::count()], $name);
+        }
     }
 
     public function test_a_game_is_only_reachable_through_its_own_event(): void

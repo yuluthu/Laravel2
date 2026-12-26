@@ -17,6 +17,7 @@ use App\Support\GameScores;
 use App\Support\Logo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -412,7 +413,7 @@ class EventsController extends Controller
 
     public function update(Request $request, int $event): JsonResponse
     {
-        $record = Event::where('id', $event)->first(['id', 'logo']);
+        $record = Event::where('id', $event)->first(['id', 'logo', 'date_start', 'date_end']);
 
         abort_if($record === null, 404);
 
@@ -438,6 +439,26 @@ class EventsController extends Controller
             'pitches.min' => $inUse > 1 ? "A game is on pitch {$inUse}, so there must be at least {$inUse} pitches." : 'There must be at least 1 pitch.',
         ]);
 
+        // Only games inside the current dates: older events can have some outside, which must not block saving.
+        $games = Game::where('event_id', (string) $event)
+            ->whereDate('start_time', '>=', substr((string) $record->date_start, 0, 10))
+            ->whereDate('start_time', '<=', substr((string) $record->date_end, 0, 10));
+        $first = $games->min('start_time');
+        $last = $games->max('start_time');
+        $errors = [];
+
+        if ($first !== null && Carbon::parse($first)->toDateString() < Carbon::parse($data['date_start'])->toDateString()) {
+            $errors['date_start'] = 'A game is on '.Carbon::parse($first)->format('j F Y').', so the event must start by then.';
+        }
+
+        if ($last !== null && Carbon::parse($last)->toDateString() > Carbon::parse($data['date_end'])->toDateString()) {
+            $errors['date_end'] = 'A game is on '.Carbon::parse($last)->format('j F Y').", so the event can't end before then.";
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
         Event::where('id', $event)->update([
             'name' => $data['name'],
             'logo' => Logo::replace($request, 'events', $record->logo),
@@ -449,29 +470,6 @@ class EventsController extends Controller
         ]);
 
         return response()->json(null, 204);
-    }
-
-    public function updateLogo(Request $request, int $event): JsonResponse
-    {
-        $record = Event::where('id', $event)->first(['id', 'logo']);
-
-        abort_if($record === null, 404);
-
-        abort_unless($request->user()?->canManageEvents($event), 403);
-
-        $request->validate([
-            'logo' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:2048'],
-        ]);
-
-        $logo = Logo::replace($request, 'events', $record->logo);
-
-        Event::where('id', $event)->update([
-            'logo' => $logo,
-        ]);
-
-        return response()->json([
-            'logo' => Logo::url($logo),
-        ]);
     }
 
     /** Site admins and global event admins make someone an admin of this event only. */
@@ -619,8 +617,17 @@ class EventsController extends Controller
             }
         }
 
-        return $teams->map(function ($team) use ($request, $playersByTeam, $taken, $membersByClub) {
-            $canManage = $this->canManageRoster($request->user(), $team->club_id);
+        $user = $request->user();
+        $isAdmin = (bool) $user?->is_admin;
+        // The same rule as canManageRoster(), without a query per team; RolesTest holds the two together.
+        $adminClubs = $user === null || $isAdmin ? collect() : UserRole::where('user_id', $user->id)
+            ->where('role_id', Role::CLUB_ADMIN)
+            ->whereNotNull('club_id')
+            ->whereNull('event_id')
+            ->pluck('club_id');
+
+        return $teams->map(function ($team) use ($isAdmin, $adminClubs, $playersByTeam, $taken, $membersByClub) {
+            $canManage = $isAdmin || $adminClubs->contains($team->club_id);
             $available = [];
 
             if ($canManage && $team->club_id !== null) {

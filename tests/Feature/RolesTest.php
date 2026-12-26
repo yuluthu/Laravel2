@@ -201,4 +201,43 @@ class RolesTest extends TestCase
 
         $this->actingAs($this->admin)->deleteJson("{$url}/{$player->id}")->assertSuccessful();
     }
+
+    public function test_the_event_page_offers_exactly_the_rosters_each_person_can_edit(): void
+    {
+        $event = Event::forceCreate(['name' => 'Cup', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);
+        $otherClub = Club::forceCreate(['name' => 'Other club', 'club_type' => 1, 'active' => true]);
+        $teams = [];
+
+        foreach (['A own' => $this->club->id, 'B other' => $otherClub->id, 'C no club' => 0] as $name => $clubId) {
+            $teams[] = $team = Team::forceCreate(['name' => $name, 'club_id' => $clubId]);
+            EventTeam::create(['event_id' => $event->id, 'team_id' => $team->id, 'active' => 1]);
+        }
+
+        $clubAdmin = User::factory()->create();
+        UserRole::create(['user_id' => $clubAdmin->id, 'role_id' => Role::CLUB_ADMIN, 'club_id' => $this->club->id]);
+        // Club admin of no club in particular, or for one event only, is not a role anyone has: it must open nothing.
+        $oddRoles = User::factory()->create();
+        UserRole::create(['user_id' => $oddRoles->id, 'role_id' => Role::CLUB_ADMIN]);
+        UserRole::create(['user_id' => $oddRoles->id, 'role_id' => Role::CLUB_ADMIN, 'club_id' => $this->club->id, 'event_id' => $event->id]);
+        $eventAdmin = User::factory()->withRole(Role::EVENT_ADMIN)->create();
+        $member = User::factory()->create();
+        ClubUser::create(['club_id' => $this->club->id, 'user_id' => $member->id]);
+
+        $this->getJson("/api/events/{$event->id}")->assertJsonPath('rosters.*.canManage', [false, false, false]);
+
+        foreach ([
+            [$this->admin, [true, true, true]],
+            [$clubAdmin, [true, false, false]],
+            [$oddRoles, [false, false, false]],
+            [$eventAdmin, [false, false, false]],
+            [$member, [false, false, false]],
+        ] as [$user, $expected]) {
+            $this->actingAs($user)->getJson("/api/events/{$event->id}")->assertJsonPath('rosters.*.canManage', $expected);
+
+            // The page and the roster endpoints check separately, so hold them to the same answer: allowed gets as far as "not on it".
+            foreach ($teams as $i => $team) {
+                $this->deleteJson("/api/events/{$event->id}/teams/{$team->id}/roster/{$member->id}")->assertStatus($expected[$i] ? 404 : 403);
+            }
+        }
+    }
 }

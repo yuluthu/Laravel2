@@ -38,6 +38,54 @@ class AuthTest extends TestCase
         $this->assertSame(1, User::count());
     }
 
+    public function test_sign_ups_are_limited_per_address(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $register = fn (string $email, string $ip = '10.0.0.1') => $this->withServerVariables(['REMOTE_ADDR' => $ip])->from('/register')
+            ->post('/register', ['name' => 'Sam', 'email' => $email, 'password' => 'password', 'password_confirmation' => 'password']);
+
+        // Refused tries count too.
+        foreach (range(1, 9) as $_) {
+            $register('not an email')->assertSessionHasErrors('email');
+        }
+        $register('tenth@example.com')->assertRedirect('/dashboard');
+        $this->post('/logout');
+
+        $register('late@example.com')
+            ->assertRedirect('/register')
+            ->assertSessionHasErrors(['email' => 'Too many sign-up attempts from your network. Please try again in 1 minute.']);
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['email' => 'late@example.com']);
+
+        // The form still opens, signing in isn't held up, and other addresses can sign up.
+        $this->get('/register')->assertOk();
+        $this->post('/login', ['email' => 'tenth@example.com', 'password' => 'password'])->assertRedirect('/dashboard');
+        $this->post('/logout');
+        $register('elsewhere@example.com', '10.0.0.2')->assertRedirect('/dashboard');
+        $this->post('/logout');
+
+        $this->travel(61)->seconds();
+        $register('late@example.com')->assertRedirect('/dashboard');
+    }
+
+    public function test_sign_ups_are_limited_to_fifty_an_hour(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $register = fn () => $this->post('/register', ['email' => 'not an email']);
+
+        foreach (range(1, 5) as $_) {
+            foreach (range(1, 10) as $_) {
+                $register()->assertSessionHasErrors(['name', 'email']);
+            }
+            $this->travel(61)->seconds();
+        }
+
+        $register()->assertSessionHasErrors(['email' => 'Too many sign-up attempts from your network. Please try again in 55 minutes.']);
+
+        $this->travel(55)->minutes();
+        $register()->assertSessionHasErrors(['name', 'email']);
+    }
+
     public function test_a_user_signs_in_and_out(): void
     {
         $user = User::factory()->create();

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { api } from '@/api/client';
 import { FormError } from '@/components/form-error';
 import InputError from '@/components/input-error';
+import { LoadError, useLoadError } from '@/components/load-error';
 import { Page } from '@/components/page';
 import { PillButton } from '@/components/pill-button';
 import { formatDate } from '@/lib/dates';
@@ -35,17 +36,22 @@ export default function EventsIndex() {
         logo: '',
     });
 
+    const [loadError, trackLoad] = useLoadError('The events');
+
     function loadEvents() {
-        api<{ events: EventInfo[]; canCreate: boolean }>('/api/events').then(
-            (data) => {
+        return trackLoad(
+            api<{ events: EventInfo[]; canCreate: boolean }>(
+                '/api/events',
+            ).then((data) => {
                 setEvents(data.events);
                 setCanCreate(data.canCreate);
-            },
+            }),
         );
     }
 
     useEffect(() => {
         loadEvents();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     async function createEvent(e: FormEvent) {
@@ -95,6 +101,7 @@ export default function EventsIndex() {
             <h1 className="mt-2 text-4xl font-semibold tracking-tight">
                 Events
             </h1>
+            <LoadError message={loadError} />
 
             {canCreate && (
                 <form

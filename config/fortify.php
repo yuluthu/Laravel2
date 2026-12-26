@@ -101,7 +101,8 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    // Fortify has no limiter setting for sign-up; this one only limits that route.
+    'middleware' => ['web', 'throttle:register'],
 
     /*
     |--------------------------------------------------------------------------

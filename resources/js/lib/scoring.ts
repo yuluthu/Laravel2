@@ -70,7 +70,7 @@ export type Scoring = {
     // Newer than the last copy loaded, so the server's word on the score or the end is out of date.
     ahead: boolean;
     offline: boolean;
-    // Why the server refused changes made offline, while they're kept.
+    // Why the server refused changes made offline or signed out, while they're kept.
     refused: string | null;
     // Events someone else added while this device was offline.
     added: GameEvent[];
@@ -364,7 +364,9 @@ export function createScoring({
     // Something has arrived since the last copy.
     let arrivedSince = false;
     let inFlight: Change | null = null;
-    let sending = false;
+    let sending: Promise<void> | null = null;
+    // Everything the server has taken, to tell it from what it refused.
+    const taken = new WeakSet<Change>();
     let offline: Offline | null = null;
     let refused: string | null = null;
     let added: GameEvent[] = [];
@@ -424,6 +426,7 @@ export function createScoring({
     }
 
     function arrived(change: Change) {
+        taken.add(change);
         arrivedAt = Date.now();
         arrivedSince = true;
         server = {
@@ -438,12 +441,19 @@ export function createScoring({
     }
 
     function refuse(change: Change, error: ApiError) {
+        const signedOut = error.status === 401 || error.status === 419;
+
+        if (signedOut) {
+            // Sent after signing in again, so it needs trusting like a change made offline.
+            offline ??= known();
+        }
+
         if (offline) {
             // Everything behind it would be refused too, and none of it may be lost.
             refused =
                 error.status === 403
                     ? "You can't score this game any more. An event admin can let you back in."
-                    : error.status === 401 || error.status === 419
+                    : signedOut
                       ? 'You have been signed out. Sign in again and open this game.'
                       : refusal(error, 'The server did not accept them.');
             changed();
@@ -467,13 +477,16 @@ export function createScoring({
         );
     }
 
+    /** Sends the queue. Done when it's empty or refused, also when it was being sent already. */
     async function flush() {
-        if (sending || refused !== null || changes.length === 0) {
-            return;
+        if (!sending && refused === null && changes.length > 0) {
+            sending = sendAll();
         }
 
-        sending = true;
+        await sending;
+    }
 
+    async function sendAll() {
         while (changes.length > 0 && refused === null) {
             const change = changes[0];
             inFlight = change;
@@ -503,7 +516,7 @@ export function createScoring({
         }
 
         inFlight = null;
-        sending = false;
+        sending = null;
         listeners?.onSettled();
     }
 
@@ -570,6 +583,8 @@ export function createScoring({
                 restore();
             }
 
+            // Opening the game again, perhaps after signing in, is another try, as a reload is.
+            refused = null;
             page.onChange(shown());
             flush();
 
@@ -614,11 +629,16 @@ export function createScoring({
 
             return true;
         },
-        /** Sends what another device recorded, trusted over what the server has. Done when it has arrived. */
-        adopt: async (held: Change[]) => {
-            changes = [...changes, ...held.map((item) => ({ ...item, seen }))];
+        /** Sends what another device recorded, trusted over what the server has. True once all of it has arrived. */
+        adopt: async (held: Change[]): Promise<boolean> => {
+            const adopted = held.map((item) => ({ ...item, seen }));
+            changes = [...changes, ...adopted];
+            // Another try for anything refused, or these would wait behind it.
+            refused = null;
             changed();
             await flush();
+
+            return adopted.every((change) => taken.has(change));
         },
         /** Records an event at the clock's time and gives its id. The one that ends the game stops the clock. */
         record: (

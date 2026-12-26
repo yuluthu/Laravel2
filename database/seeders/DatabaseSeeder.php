@@ -14,14 +14,11 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $user = User::factory()->create([
+        User::factory()->create([
             'name' => 'Test User',
             'email' => 'test@example.com',
             'password' => Hash::make('password'),
         ]);
-
-        $apiToken = $user->createToken('api');
-        $this->command->info('API Token for sample user: '.$apiToken->plainTextToken);
 
         $this->call(DemoDataSeeder::class);
     }

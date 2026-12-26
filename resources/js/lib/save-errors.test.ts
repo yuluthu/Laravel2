@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import { errorMessage, showSaveErrors } from '@/lib/save-errors';
+import {
+    errorMessage,
+    loadErrorMessage,
+    showSaveErrors,
+} from '@/lib/save-errors';
+
+const signedOut = 'You have been signed out. Sign in again, then try again.';
 
 function shown(error: unknown) {
     const form = { setError: vi.fn() };
@@ -27,6 +33,10 @@ describe('showSaveErrors', () => {
             ['form', 'That could not be saved. Please try again.'],
         ]);
     });
+
+    it.each([401, 419])('says to sign in again after a %i', (status) => {
+        expect(shown(new ApiError(status, {}))).toEqual([['form', signedOut]]);
+    });
 });
 
 describe('errorMessage', () => {
@@ -36,5 +46,42 @@ describe('errorMessage', () => {
         ).toBe('A.');
         expect(errorMessage(new ApiError(500, {}), 'No.')).toBe('No.');
         expect(errorMessage(new TypeError('offline'), 'No.')).toBe('No.');
+    });
+
+    it.each([401, 419])('says to sign in again after a %i', (status) => {
+        expect(errorMessage(new ApiError(status, {}), 'No.')).toBe(signedOut);
+    });
+
+    it('starts with who it is about, unless the reader is signed out', () => {
+        const message = (error: unknown) =>
+            errorMessage(error, 'could not be removed.', 'Sam');
+
+        expect(message(new ApiError(422, { a: 'A.' }))).toBe('Sam: A.');
+        expect(message(new ApiError(500, {}))).toBe(
+            'Sam: could not be removed.',
+        );
+        expect(message(new ApiError(401, {}))).toBe(signedOut);
+    });
+});
+
+describe('loadErrorMessage', () => {
+    const missing = new ApiError(404, {});
+    const offline = new TypeError('Failed to fetch');
+
+    it('says why nothing is shown when the first load fails', () => {
+        expect(loadErrorMessage(missing, 'This event', false)).toBe(
+            'This event could not be found.',
+        );
+        expect(loadErrorMessage(offline, 'This event', false)).toBe(
+            'This event could not be loaded. Please refresh the page.',
+        );
+    });
+
+    it('says the page may be out of date when a later load fails', () => {
+        for (const error of [missing, offline]) {
+            expect(loadErrorMessage(error, 'This event', true)).toBe(
+                'The latest changes could not be loaded, so this page may be out of date. Please refresh the page.',
+            );
+        }
     });
 });
