@@ -114,6 +114,13 @@ instead: only admins see them, with "Reopen game" on the game page (`heldChanges
 `gameOutcome` exists in both PHP and TypeScript; keep them in sync. Design:
 `docs/superpowers/specs/2026-12-19-offline-scoring-design.md`.
 
+### Streams
+
+`App\Support\Stream` checks YouTube / Twitch links and turns them into player addresses. A game uses its own
+`games.stream_url`, else its pitch's link in `events.pitch_streams`. The player is only on
+`/events/{event}/games/{game}/stream`: the game page with `watching`, where nobody can score. Design:
+`docs/superpowers/specs/2026-12-26-game-streams-design.md`.
+
 ### Accessibility is a feature
 
 The game page is used with screen readers: `components/game-announcer.tsx` drives an `aria-live`

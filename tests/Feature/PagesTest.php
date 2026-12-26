@@ -35,6 +35,7 @@ class PagesTest extends TestCase
             'events' => ['/events', 'events/index'],
             'event' => ['/events/4', 'events/show', ['eventId' => 4]],
             'game' => ['/events/4/games/5', 'events/game', ['eventId' => 4, 'gameId' => 5]],
+            'stream' => ['/events/4/games/5/stream', 'events/game', ['eventId' => 4, 'gameId' => 5, 'watching' => true]],
             'login' => ['/login', 'auth/login'],
             'register' => ['/register', 'auth/register'],
             'forgot password' => ['/forgot-password', 'auth/forgot-password'],

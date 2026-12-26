@@ -24,6 +24,13 @@ Route::get('events/{event}/games/{game}', function (int $event, int $game) {
         'gameId' => $game,
     ]);
 })->name('events.games.show');
+Route::get('events/{event}/games/{game}/stream', function (int $event, int $game) {
+    return inertia('events/game', [
+        'eventId' => $event,
+        'gameId' => $game,
+        'watching' => true,
+    ]);
+})->name('events.games.stream');
 // Old /tournaments links (bookmarks, shared games) keep working.
 Route::get('tournaments/{path?}', fn (?string $path = null) => redirect('/events'.($path === null ? '' : "/{$path}"), 301))
     ->where('path', '.*');

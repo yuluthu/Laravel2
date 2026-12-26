@@ -17,6 +17,7 @@ use App\Notifications\GameNeedsAttention;
 use App\Support\GameClock;
 use App\Support\GameScores;
 use App\Support\Logo;
+use App\Support\Stream;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,9 +46,10 @@ class GamesController extends Controller
 
         abort_if($record === null, 404);
 
-        $eventRecord = Event::where('id', $event)->first(['name', 'timeouts']);
+        $eventRecord = Event::where('id', $event)->first(['name', 'timeouts', 'pitch_streams']);
         $user = $request->user();
         $canEdit = $this->canTimekeep($user, $event, $game);
+        $pitchStream = $eventRecord->pitch_streams[(int) $record->pitch] ?? null;
 
         return response()->json([
             'event' => [
@@ -58,6 +60,9 @@ class GamesController extends Controller
             ],
             'game' => $this->gamePayload($record),
             'targetScore' => $this->gameOutcome($game)['target'],
+            'stream' => Stream::embed($record->stream_url ?? $pitchStream, $request->getHost(), $record->finished_at !== null),
+            // The links as entered, for the admins who can change them.
+            'streamLinks' => $user?->canManageEvents($event) ? ['game' => $record->stream_url, 'pitch' => $pitchStream] : null,
             'canEdit' => $canEdit,
             // The code box: only for a signed-in user while nobody holds the game.
             'canClaim' => $user !== null && ! $canEdit && $record->timekeeper_id === null,
@@ -697,6 +702,22 @@ class GamesController extends Controller
         return response()->json($this->findGame($game));
     }
 
+    /** Unlike the rest of a game, its stream can change at any time: a link may break, or a recording come later. */
+    public function updateStream(Request $request, int $event, int $game): JsonResponse
+    {
+        $record = Game::where('id', $game)->where('event_id', (string) $event);
+
+        abort_unless($record->exists(), 404);
+        abort_unless($request->user()?->canManageEvents($event), 403);
+
+        $data = $request->validate(['url' => ['present', ...Stream::rules()]]);
+
+        $record->update(['stream_url' => $data['url']]);
+        $this->broadcastGame($event, $game);
+
+        return response()->json(null, 204);
+    }
+
     public function updateClock(Request $request, int $event, int $game): JsonResponse
     {
         $at = $this->authoriseScoring($request, $event, $game);
@@ -749,7 +770,7 @@ class GamesController extends Controller
     }
 
     /** Push the game's clock and score to everyone watching the event. Call after commit. */
-    private function broadcastGame(int $event, int $game): void
+    public function broadcastGame(int $event, int $game): void
     {
         $row = Game::find($game);
 
@@ -1044,6 +1065,7 @@ class GamesController extends Controller
                 'games.timekeeper_code',
                 'games.timekeeper_id',
                 'games.attention',
+                'games.stream_url',
                 'team_a.id as team_a_id',
                 'team_a.name as team_a_name',
                 'club_a.name as club_a_name',

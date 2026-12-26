@@ -36,6 +36,8 @@ type EventInfo = {
     date_end: string;
     pitches: number;
     timeouts: number;
+    // Stream links by pitch number; only sent to admins.
+    streams: Record<string, string> | null;
 };
 
 type Person = { id: number; name: string };
@@ -189,6 +191,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
         pitches: '1',
         timeouts: '1',
         logo: '',
+        streams: {} as Record<string, string>,
     });
     const [availableTeams, setAvailableTeams] = useState<AvailableTeam[]>([]);
     const [games, setGames] = useState<Game[]>([]);
@@ -244,6 +247,12 @@ export default function EventShow({ eventId }: { eventId: number }) {
             }),
         );
     }
+
+    // The form's own number, so a pitch being added can have its stream set in the same save.
+    const streamPitches = Array.from(
+        { length: Math.min(Number(details.data.pitches) || 0, 50) },
+        (_, i) => i + 1,
+    );
 
     const gameStartValue =
         gameStartOverride ?? (event ? defaultGameStart(event.date_start) : '');
@@ -344,6 +353,7 @@ export default function EventShow({ eventId }: { eventId: number }) {
             pitches: String(event.pitches),
             timeouts: String(event.timeouts),
             logo: '',
+            streams: event.streams ?? {},
         });
         details.clearErrors();
         setLogo(null);
@@ -371,6 +381,13 @@ export default function EventShow({ eventId }: { eventId: number }) {
             body.append('date_end', details.data.date_end);
             body.append('pitches', details.data.pitches);
             body.append('timeouts', details.data.timeouts);
+
+            for (const pitch of streamPitches) {
+                body.append(
+                    `streams[${pitch}]`,
+                    details.data.streams[pitch] ?? '',
+                );
+            }
 
             if (logo) {
                 body.append('logo', logo);
@@ -638,6 +655,56 @@ export default function EventShow({ eventId }: { eventId: number }) {
                                                 className="mt-2"
                                             />
                                         </div>
+                                        <fieldset className="grid gap-3">
+                                            <legend className="text-sm text-[var(--tl-faded)]">
+                                                Streams (YouTube or Twitch
+                                                links, optional)
+                                            </legend>
+                                            {streamPitches.map((pitch) => (
+                                                <div key={pitch}>
+                                                    <div className="flex items-center gap-3">
+                                                        <span className="w-16 shrink-0 text-sm">
+                                                            Pitch {pitch}
+                                                        </span>
+                                                        <input
+                                                            value={
+                                                                details.data
+                                                                    .streams[
+                                                                    pitch
+                                                                ] ?? ''
+                                                            }
+                                                            onChange={(e) =>
+                                                                details.setData(
+                                                                    'streams',
+                                                                    {
+                                                                        ...details
+                                                                            .data
+                                                                            .streams,
+                                                                        [pitch]:
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                    },
+                                                                )
+                                                            }
+                                                            inputMode="url"
+                                                            autoComplete="off"
+                                                            maxLength={500}
+                                                            aria-label={`Pitch ${pitch} stream link`}
+                                                            className={`${fieldClass} min-w-0 flex-1`}
+                                                        />
+                                                    </div>
+                                                    <InputError
+                                                        message={
+                                                            details.errors[
+                                                                `streams.${pitch}`
+                                                            ]
+                                                        }
+                                                        className="mt-2"
+                                                    />
+                                                </div>
+                                            ))}
+                                        </fieldset>
                                     </div>
                                 </form>
                             ) : (
