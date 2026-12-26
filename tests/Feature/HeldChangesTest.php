@@ -353,6 +353,20 @@ class HeldChangesTest extends TestCase
         $this->assertCount(1, $this->held());
     }
 
+    public function test_an_admin_of_another_event_cannot_have_changes_held_for_this_game(): void
+    {
+        $other = Event::forceCreate(['name' => 'Other event', 'event_type' => 1, 'date_start' => now(), 'date_end' => now()]);
+        $stranger = User::factory()->create();
+        UserRole::create(['user_id' => $stranger->id, 'role_id' => Role::EVENT_ADMIN, 'event_id' => $other->id]);
+        $url = "/api/events/{$other->id}/games/{$this->game->id}/events/{$this->card}";
+
+        $this->actingAs($stranger);
+        $this->patchJson($url, $this->offline(['shirt_number' => 9]))->assertNotFound();
+        $this->postJson("{$url}/release", $this->offline())->assertNotFound();
+
+        $this->assertSame([], $this->held());
+    }
+
     public function test_using_one_games_changes_leaves_another_games_alone(): void
     {
         $this->record($this->sam, $this->offline(['client_id' => $this->deviceId(2)]))->assertAccepted();

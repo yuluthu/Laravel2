@@ -18,6 +18,8 @@ const away = 2;
 const send =
     vi.fn<(change: Change, offline: Offline | null) => Promise<unknown>>();
 const onSettled = vi.fn();
+// Clears the held changes from the server.
+const clear = vi.fn<() => Promise<unknown>>();
 const onRefused = vi.fn<(message: string) => void>();
 // Stands in for the browser's own storage.
 let stored: string | null;
@@ -338,7 +340,7 @@ describe('changes held for the admins', () => {
         const { scoring, shown } = setUp();
         scoring.load(stopped, [event()], 8, Date.now());
 
-        await scoring.adopt(heldChanges([record], teams, Date.now()));
+        await scoring.adopt(heldChanges([record], teams, Date.now()), clear);
 
         expect(shown().offline).toBe(false);
         expect(ids(shown())).toEqual([5, 77]);
@@ -464,7 +466,9 @@ describe('changes held for the admins', () => {
         send.mockRejectedValueOnce(lost);
         const done = vi.fn();
 
-        scoring.adopt(heldChanges([record], teams, Date.now())).then(done);
+        scoring
+            .adopt(heldChanges([record], teams, Date.now()), clear)
+            .then(done);
         await vi.advanceTimersByTimeAsync(1_000);
         expect(done).not.toHaveBeenCalled();
         expect(shown().offline).toBe(true);
@@ -485,11 +489,11 @@ describe('changes held for the admins', () => {
         const changes = heldChanges([record], teams, Date.now());
         send.mockRejectedValueOnce(new ApiError(401, {}));
         // Not arrived, so the server's copy must stay.
-        expect(await scoring.adopt(changes)).toBe(false);
+        expect(await scoring.adopt(changes, clear)).toBe(false);
         expect(shown().waiting).toHaveLength(2);
 
         // Signed in from another tab, so this page never reopened.
-        expect(await scoring.adopt(changes)).toBe(true);
+        expect(await scoring.adopt(changes, clear)).toBe(true);
 
         expect(shown().refused).toBeNull();
         expect(shown().waiting).toEqual([]);
@@ -500,7 +504,10 @@ describe('changes held for the admins', () => {
         send.mockRejectedValueOnce(new ApiError(422, { type: 'No.' }));
 
         expect(
-            await scoring.adopt(heldChanges([record], teams, Date.now())),
+            await scoring.adopt(
+                heldChanges([record], teams, Date.now()),
+                clear,
+            ),
         ).toBe(false);
         expect(onRefused).toHaveBeenCalledWith('No.');
         expect(kinds()).toEqual(['record', 'clock']);
@@ -512,7 +519,9 @@ describe('changes held for the admins', () => {
         const done = vi.fn();
         scoring.record(goal);
 
-        scoring.adopt(heldChanges([record], teams, Date.now())).then(done);
+        scoring
+            .adopt(heldChanges([record], teams, Date.now()), clear)
+            .then(done);
         await vi.advanceTimersByTimeAsync(1_000);
         expect(done).not.toHaveBeenCalled();
 
@@ -520,6 +529,36 @@ describe('changes held for the admins', () => {
         await vi.advanceTimersByTimeAsync(0);
         expect(done).toHaveBeenCalledWith(true);
         expect(kinds()).toEqual(['record', 'record', 'clock']);
+    });
+
+    it('are cleared from the server only once all of them have arrived', async () => {
+        const { scoring } = setUp();
+        const changes = heldChanges([record], teams, Date.now());
+        const finish = heldSend();
+        const adopting = scoring.adopt(changes, clear);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(clear).not.toHaveBeenCalled();
+
+        finish();
+        expect(await adopting).toBe(true);
+        expect(clear).toHaveBeenCalledOnce();
+
+        send.mockRejectedValue(new ApiError(422, {}));
+        expect(await scoring.adopt(changes, clear)).toBe(false);
+        expect(clear).toHaveBeenCalledOnce();
+    });
+
+    it('are not thrown away while some of them could still be sent', async () => {
+        const { scoring } = setUp();
+        send.mockRejectedValue(new ApiError(401, {}));
+        await scoring.adopt(heldChanges([record], teams, Date.now()), clear);
+
+        expect(await scoring.discardHeld(clear)).toBe(false);
+        expect(clear).not.toHaveBeenCalled();
+
+        scoring.discard();
+        expect(await scoring.discardHeld(clear)).toBe(true);
+        expect(clear).toHaveBeenCalledOnce();
     });
 
     it('are nothing when there are none', () => {

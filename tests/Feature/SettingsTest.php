@@ -60,6 +60,24 @@ class SettingsTest extends TestCase
         $this->assertTrue(Hash::check('new-password', $this->user->fresh()->password));
     }
 
+    public function test_changing_the_password_keeps_you_signed_in(): void
+    {
+        // Each request looks the user up from the session again, as a real one does.
+        $fresh = fn () => $this->app['auth']->forgetGuards();
+        $load = fn () => $this->getJson('/api/notifications', ['Referer' => config('app.url')]);
+
+        $fresh();
+        $this->post('/login', ['email' => 'sam@example.com', 'password' => 'password'])->assertRedirect();
+        $fresh();
+        $load()->assertOk();
+        $fresh();
+        $this->put('/settings/password', [
+            'current_password' => 'password', 'password' => 'new-password', 'password_confirmation' => 'new-password',
+        ])->assertSessionHasNoErrors();
+        $fresh();
+        $load()->assertOk();
+    }
+
     public function test_deleting_the_account_needs_the_password(): void
     {
         $this->delete('/settings/profile', ['password' => 'wrong'])->assertSessionHasErrors('password');

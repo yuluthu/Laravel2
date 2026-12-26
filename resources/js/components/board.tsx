@@ -2,7 +2,8 @@ import { Link } from '@inertiajs/react';
 import { echo } from '@laravel/echo-react';
 import type { ConnectionStatus } from 'laravel-echo';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import Query from '@/api/Query';
+import { api } from '@/api/client';
+import { ClubMark } from '@/components/club-mark';
 import { GameClock, newestClock, useLiveGames } from '@/components/game-clock';
 import type { GameClockState } from '@/components/game-clock';
 import { flagMark } from '@/lib/flag-catch';
@@ -205,9 +206,9 @@ function useBoardState(
 
     useEffect(() => {
         const load = () =>
-            Query(roster ? 'board?roster=1' : 'board')
+            api<BoardData>(roster ? '/api/board?roster=1' : '/api/board')
                 .then((next) => {
-                    setBoard(next as BoardData);
+                    setBoard(next);
                     setLoadedAt(Date.now());
                     setFailed(false);
                 })
@@ -269,25 +270,10 @@ function teamFor(teams: BoardTeam[], id: number): BoardTeam {
 }
 
 function TeamMark({ team }: { team: BoardTeam }) {
-    if (team.logo) {
-        return (
-            <img
-                src={team.logo}
-                alt={team.name}
-                title={team.name}
-                className="size-12 rounded-xl object-contain"
-            />
-        );
-    }
-
     return (
-        <div
-            title={team.name}
-            aria-label={team.name}
-            className="grid size-12 place-items-center rounded-xl bg-ink/10 text-lg font-semibold"
-        >
-            {team.name.slice(0, 1)}
-        </div>
+        <span role="img" aria-label={team.name} title={team.name}>
+            <ClubMark logo={team.logo} name={team.name} size="md" />
+        </span>
     );
 }
 

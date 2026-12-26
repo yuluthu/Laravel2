@@ -42,7 +42,7 @@ gets the board payload server-side from `BoardController::payload()`.
 - Frontend calls go through `api()` in `resources/js/api/client.ts`: it sends the XSRF token and
   the Echo socket id (`X-Socket-ID`), turns 422 responses into `ApiError.errors` (first message per
   field), and fakes PATCH/PUT/DELETE as POST with `X-HTTP-METHOD-OVERRIDE` when the body is
-  `FormData` (logo uploads). `Query()` in `api/Query.ts` is the plain GET helper.
+  `FormData` (logo uploads).
 - Pages load their data with `useState`/`useEffect` + `api()`.
 - `resources/js/app.tsx` picks layouts by page name: `auth/*` and `settings/*` have one, every other
   page returns `null` and renders the header itself, usually through `components/page.tsx`.

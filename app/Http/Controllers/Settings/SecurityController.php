@@ -52,6 +52,8 @@ class SecurityController extends Controller implements HasMiddleware
         $request->user()->update([
             'password' => $request->password,
         ]);
+        // Sanctum's fingerprint of the old password, which would sign this device out on its next API call.
+        $request->session()->forget('password_hash_web');
 
         return back();
     }

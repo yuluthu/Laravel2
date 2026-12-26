@@ -459,15 +459,21 @@ class EventsController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
+        $logo = Logo::store($request, 'events');
+
         Event::where('id', $event)->update([
             'name' => $data['name'],
-            'logo' => Logo::replace($request, 'events', $record->logo),
+            'logo' => $logo ?? $record->logo,
             'event_type' => (int) $data['event_type'],
             'date_start' => $data['date_start'],
             'date_end' => $data['date_end'],
             'pitches' => (int) $data['pitches'],
             'timeouts' => (int) $data['timeouts'],
         ]);
+
+        if ($logo !== null) {
+            Logo::delete($record->logo);
+        }
 
         return response()->json(null, 204);
     }

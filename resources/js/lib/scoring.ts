@@ -629,8 +629,14 @@ export function createScoring({
 
             return true;
         },
-        /** Sends what another device recorded, trusted over what the server has. True once all of it has arrived. */
-        adopt: async (held: Change[]): Promise<boolean> => {
+        /**
+         * Sends what another device recorded, trusted over what the server has, then clears it from the
+         * held changes. False, with nothing cleared, unless all of it has arrived.
+         */
+        adopt: async (
+            held: Change[],
+            clear: () => Promise<unknown>,
+        ): Promise<boolean> => {
             const adopted = held.map((item) => ({ ...item, seen }));
             changes = [...changes, ...adopted];
             // Another try for anything refused, or these would wait behind it.
@@ -638,7 +644,28 @@ export function createScoring({
             changed();
             await flush();
 
-            return adopted.every((change) => taken.has(change));
+            if (!adopted.every((change) => taken.has(change))) {
+                return false;
+            }
+
+            await clear();
+
+            return true;
+        },
+        /**
+         * Throws held changes away. False, with nothing cleared, while changes wait on this device: some
+         * may be left from trying to use them, so they would still reach the game.
+         */
+        discardHeld: async (
+            clear: () => Promise<unknown>,
+        ): Promise<boolean> => {
+            if (changes.length > 0) {
+                return false;
+            }
+
+            await clear();
+
+            return true;
         },
         /** Records an event at the clock's time and gives its id. The one that ends the game stops the clock. */
         record: (
