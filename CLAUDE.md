@@ -25,6 +25,18 @@ backend, React 19 + Inertia 3 + TypeScript + Tailwind 4 frontend, Laravel Reverb
 
 After writing a migration, run `php artisan migrate` straight away.
 
+### Working in a git worktree
+
+A session started with **Worktree** on gets its own copy of the project in `.claude/worktrees/<name>`,
+with `.env`, `vendor` and `node_modules` copied in (`.worktreeinclude`). **Before anything else there,
+run `php artisan worktree:setup`.** Until then its `.env` points at the shared database, so a migration
+would change every copy. It gives the copy its own database (demo data, `test@example.com` /
+`password`) and ports, builds the frontend (some PHP tests need it), and prints the address to open.
+Run it again at any time to see that address.
+
+If the copy's lock files differ from the main folder's, also run `composer install` and `npm ci`.
+Deleting a worktree leaves its `laravel_<name>` database behind, to be dropped by hand.
+
 Tests use in-memory SQLite (`phpunit.xml`); local/prod use MariaDB. All PHP tests are feature tests
 in `tests/Feature` using `RefreshDatabase`.
 
